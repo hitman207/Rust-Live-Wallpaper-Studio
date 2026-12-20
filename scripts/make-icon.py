@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SVG = ROOT / "assets" / "logo-options" / "logo-1-minimal.svg"
+DEFAULT_SVG = ROOT / "assets" / "logo-options" / "logo-1-minimal-square.svg"
 ICONS = ROOT / "src-tauri" / "icons"
 
 
