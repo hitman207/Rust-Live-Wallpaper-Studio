@@ -10,6 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "tauri": "tauri",
+    "app:build": "tauri build",
     "build:live-host:debug": "node scripts/build-live-host.mjs debug",
     "build:live-host": "node scripts/build-live-host.mjs release"
   },
