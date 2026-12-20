@@ -1,0 +1,429 @@
+import { api, events, remoteKey } from "./api";
+import { moodQuery, type Mood } from "./mood";
+import type {
+  AppInfo,
+  AspectFilter,
+  ConfirmState,
+  DesktopState,
+  DownloadEvent,
+  LibraryCounts,
+  LibraryFilter,
+  LiveStatus,
+  ProviderInfo,
+  RemoteWallpaper,
+  Route,
+  SearchQuery,
+  Settings,
+  SortOrder,
+  Toast,
+  Wallpaper,
+} from "./types";
+
+const idleLive = (): LiveStatus => ({
+  phase: "idle",
+  wallpaperId: null,
+  title: null,
+  message: null,
+});
+
+let toastId = 1;
+
+type DiscoverState = {
+  providerId: string;
+  text: string;
+  minWidth: number | null;
+  aspect: AspectFilter;
+  sort: SortOrder;
+  results: RemoteWallpaper[];
+  page: number;
+  hasMore: boolean;
+  total: number | null;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  searched: boolean;
+};
+
+class AppStore {
+  appInfo = $state<AppInfo | null>(null);
+  settings = $state<Settings>({
+    appearance: "darkroom",
+    pauseOnFullscreen: true,
+    pauseOnBattery: false,
+  });
+  route = $state<Route>({ view: "discover" });
+  items = $state<Wallpaper[]>([]);
+  counts = $state<LibraryCounts>({ all: 0, local: 0, downloaded: 0, favorites: 0, live: 0 });
+  desktop = $state<DesktopState>({
+    mode: "none",
+    staticWallpaperId: null,
+    live: idleLive(),
+  });
+  libraryFilter = $state<LibraryFilter>("all");
+  librarySearch = $state("");
+  selectedId = $state<string | null>(null);
+  remotePreview = $state<RemoteWallpaper | null>(null);
+  downloads = $state<Record<string, DownloadEvent>>({});
+  discover = $state<DiscoverState>({
+    providerId: "wallhaven",
+    text: "",
+    minWidth: null,
+    aspect: "any",
+    sort: "relevance",
+    results: [],
+    page: 1,
+    hasMore: false,
+    total: null,
+    loading: false,
+    loadingMore: false,
+    error: null,
+    searched: false,
+  });
+  toasts = $state<Toast[]>([]);
+  confirm = $state<ConfirmState | null>(null);
+  providers = $state<ProviderInfo[]>([]);
+  initialized = $state(false);
+
+  toast(message: string, kind: Toast["kind"] = "info") {
+    const id = toastId++;
+    this.toasts.push({ id, message, kind });
+    window.setTimeout(() => {
+      this.toasts = this.toasts.filter((t) => t.id !== id);
+    }, 5000);
+  }
+
+  applySettingsLocal(settings: Settings) {
+    this.settings = settings;
+    document.documentElement.dataset.appearance = settings.appearance;
+  }
+
+  async init() {
+    await events.onLibraryChanged(() => {
+      void this.refreshLibrary();
+      void this.refreshDesktop();
+    });
+    await events.onDownloadProgress((event) => {
+      const key = remoteKey(event.provider, event.remoteId);
+      this.downloads = { ...this.downloads, [key]: event };
+      if (event.state === "done") {
+        void this.refreshLibrary();
+        if (event.wallpaperId) {
+          const current = this.downloads[key];
+          this.downloads = {
+            ...this.downloads,
+            [key]: { ...current, wallpaperId: event.wallpaperId },
+          };
+        }
+      }
+    });
+    await events.onLiveStatus((status) => {
+      this.desktop.live = status;
+      void this.refreshDesktop();
+    });
+    await events.onDesktopChanged((state) => {
+      this.desktop = state;
+    });
+    await events.onSettingsChanged((settings) => this.applySettingsLocal(settings));
+
+    try {
+      this.applySettingsLocal(await api.getSettings());
+      this.appInfo = await api.getAppInfo();
+      this.providers = await api.getProviders();
+      await this.refreshLibrary();
+      await this.refreshDesktop();
+      await this.initDiscover();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+    this.initialized = true;
+  }
+
+  async refreshLibrary() {
+    try {
+      this.items = await api.listLibrary("all", null);
+      this.counts = await api.getLibraryCounts();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async refreshCounts() {
+    try {
+      this.counts = await api.getLibraryCounts();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async refreshDesktop() {
+    try {
+      this.desktop = await api.getDesktopState();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async updateSettings(patch: Partial<Settings>) {
+    const previous = this.settings;
+    this.applySettingsLocal({ ...previous, ...patch });
+    try {
+      this.applySettingsLocal(await api.updateSettings(this.settings));
+    } catch (error) {
+      this.applySettingsLocal(previous);
+      this.toast(String(error), "error");
+    }
+  }
+
+  async importViaPicker() {
+    try {
+      const paths = await api.pickImportFiles();
+      if (paths.length) await this.importPaths(paths);
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async importPaths(paths: string[]) {
+    try {
+      const report = await api.importFiles(paths);
+      this.toast(`Imported ${report.imported.length} wallpaper(s)`, "success");
+      if (report.skipped.length) {
+        const first = report.skipped[0];
+        this.toast(
+          `${first.reason}: ${first.path}${
+            report.skipped.length > 1 ? ` and ${report.skipped.length - 1} more` : ""
+          }`,
+          "error",
+        );
+      }
+      await this.refreshLibrary();
+      if (report.imported.length) this.selectLibraryItem(report.imported[0].id);
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async setFavorite(id: string, favorite: boolean) {
+    const item = this.items.find((i) => i.id === id);
+    if (!item) return;
+    const previous = item.favorite;
+    item.favorite = favorite;
+    try {
+      const updated = await api.setFavorite(id, favorite);
+      Object.assign(item, updated);
+      await this.refreshCounts();
+    } catch (error) {
+      item.favorite = previous;
+      this.toast(String(error), "error");
+    }
+  }
+
+  requestRemove(id: string) {
+    const item = this.items.find((i) => i.id === id);
+    if (item) this.confirm = { id, title: item.title };
+  }
+
+  async confirmRemove() {
+    const request = this.confirm;
+    if (!request) return;
+    this.confirm = null;
+    try {
+      await api.removeWallpaper(request.id);
+      if (this.selectedId === request.id) this.clearSelection();
+      await this.refreshLibrary();
+      await this.refreshDesktop();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async setStatic(id: string) {
+    try {
+      this.desktop = await api.setStaticWallpaper(id);
+      this.toast("Wallpaper set", "success");
+      await this.refreshDesktop();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async playLive(id: string) {
+    try {
+      this.desktop.live = await api.setLiveWallpaper(id);
+      await this.refreshDesktop();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async pauseLive(paused: boolean) {
+    try {
+      this.desktop.live = await api.pauseLive(paused);
+      await this.refreshDesktop();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async stopLive() {
+    try {
+      this.desktop.live = await api.stopLive();
+      await this.refreshDesktop();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  selectLibraryItem(id: string) {
+    this.selectedId = id;
+    this.remotePreview = null;
+  }
+
+  selectRemote(item: RemoteWallpaper) {
+    this.remotePreview = item;
+    this.selectedId = null;
+  }
+
+  clearSelection() {
+    this.selectedId = null;
+    this.remotePreview = null;
+  }
+
+  async setProvider(id: string) {
+    this.discover.providerId = id;
+    this.discover.results = [];
+    this.discover.error = null;
+    this.discover.searched = false;
+    this.discover.text = "";
+    this.discover.page = 1;
+    this.discover.hasMore = false;
+    this.discover.total = null;
+    if (id === "wallhaven") await this.search(true);
+  }
+
+  async search(reset = true) {
+    const d = this.discover;
+    if (reset) {
+      d.page = 1;
+      d.results = [];
+    }
+    const query: SearchQuery = {
+      text: d.text,
+      page: d.page,
+      minWidth: d.minWidth,
+      aspect: d.aspect,
+      sort: d.sort,
+    };
+    d.error = null;
+    if (reset) d.loading = true;
+    else d.loadingMore = true;
+    try {
+      const page = await api.searchRemote(d.providerId, query);
+      const known = new Set(d.results.map((item) => remoteKey(item.provider, item.remoteId)));
+      d.results = reset
+        ? page.items
+        : [...d.results, ...page.items.filter((item) => !known.has(remoteKey(item.provider, item.remoteId)))];
+      d.page = page.page;
+      d.hasMore = page.hasMore;
+      d.total = page.total;
+      d.searched = true;
+    } catch (error) {
+      d.error = String(error);
+    } finally {
+      d.loading = false;
+      d.loadingMore = false;
+    }
+  }
+
+  async initDiscover() {
+    if (this.discover.providerId === "wallhaven") await this.search(true);
+  }
+
+  async runMood(mood: Mood) {
+    const query = moodQuery(mood);
+    this.discover.providerId = "wallhaven";
+    this.discover.text = query.text;
+    this.discover.page = query.page;
+    this.discover.minWidth = query.minWidth;
+    this.discover.aspect = query.aspect;
+    this.discover.sort = query.sort;
+    this.route = { view: "discover" };
+    await this.search(true);
+  }
+
+  async startDownload(item: RemoteWallpaper) {
+    const key = remoteKey(item.provider, item.remoteId);
+    const state = this.downloads[key]?.state;
+    if (state === "queued" || state === "downloading") return;
+    this.downloads = {
+      ...this.downloads,
+      [key]: {
+        taskId: key,
+        provider: item.provider,
+        remoteId: item.remoteId,
+        title: item.title,
+        received: 0,
+        total: item.fileSize,
+        state: "queued",
+        error: null,
+        wallpaperId: null,
+      },
+    };
+    try {
+      const wallpaper = await api.downloadRemote(item);
+      const current = this.downloads[key];
+      this.downloads = {
+        ...this.downloads,
+        [key]: {
+          ...current,
+          state: "done",
+          received: wallpaper.fileSize,
+          wallpaperId: wallpaper.id,
+        },
+      };
+      this.toast(`Downloaded ${item.title}`, "success");
+      await this.refreshLibrary();
+    } catch (error) {
+      const current = this.downloads[key];
+      this.downloads = {
+        ...this.downloads,
+        [key]: { ...current, state: "failed", error: String(error) },
+      };
+      this.toast(String(error), "error");
+    }
+  }
+
+  downloadStateFor(provider: string, remoteId: string) {
+    return this.downloads[remoteKey(provider, remoteId)]?.state;
+  }
+
+  downloadedWallpaperFor(provider: string, remoteId: string): Wallpaper | undefined {
+    return this.items.find((item) => item.origin === provider && item.sourceId === remoteId);
+  }
+
+  async openExternal(url: string) {
+    try {
+      await api.openExternal(url);
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async reveal(id: string) {
+    try {
+      await api.revealWallpaper(id);
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async openLibraryFolder() {
+    try {
+      await api.openLibraryFolder();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+}
+
+export const store = new AppStore();
