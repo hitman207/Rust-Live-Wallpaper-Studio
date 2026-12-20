@@ -21,11 +21,14 @@ pub fn ensure_desktop_shortcut(desktop: &Path, exe: &Path) -> Result<bool, Strin
         .parent()
         .map(|path| ps_quote(&path.to_string_lossy()))
         .unwrap_or_else(|| target.clone());
+    let icon = ps_quote(&format!("{},0", exe.to_string_lossy()));
     let script = format!(
         "$ws = New-Object -ComObject WScript.Shell; \
          $sc = $ws.CreateShortcut({link}); \
          $sc.TargetPath = {target}; \
          $sc.WorkingDirectory = {workdir}; \
+         $sc.IconLocation = {icon}; \
+         $sc.Description = 'Wallpaper Studio'; \
          $sc.Save()"
     );
 

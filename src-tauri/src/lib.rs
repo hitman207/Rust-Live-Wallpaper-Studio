@@ -58,6 +58,9 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::discover().expect("could not locate application folders");
             paths.ensure_dirs().expect("could not create application folders");
+            // Only a packaged build should own the desktop shortcut: the debug
+            // binary needs the Vite dev server and opens a console window.
+            #[cfg(not(debug_assertions))]
             if let (Ok(desktop), Ok(exe)) = (AppPaths::desktop_dir(), std::env::current_exe()) {
                 let _ = shortcut::ensure_desktop_shortcut(&desktop, &exe);
             }
