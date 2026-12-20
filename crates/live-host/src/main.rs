@@ -2,6 +2,9 @@
 //!
 //! `wallpaper-live-host.exe --file <video> [--windowed]`
 
+mod ipc;
+mod policy;
+
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]

@@ -14,5 +14,5 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 webview2-com = "0.39.1"
 # Pinned to 0.62.x to share HWND/IUnknown types with webview2-com 0.39.1 (deviation recorded in docs/live-host-notes.md).
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_DirectComposition", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Power", "Win32_UI_HiDpi", "Win32_System_SystemInformation"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_DirectComposition", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_UI_HiDpi", "Win32_System_SystemInformation"] }
 windows-core = "=0.62.2"
