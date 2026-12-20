@@ -1,0 +1,53 @@
+{
+  "data": [
+    {
+      "id": "abc123",
+      "url": "https://wallhaven.cc/w/abc123",
+      "short_url": "https://whvn.cc/abc123",
+      "slug": "mountain-lake-sunrise",
+      "category": "general",
+      "purity": "sfw",
+      "dimension_x": 3840,
+      "dimension_y": 2160,
+      "resolution": "3840x2160",
+      "ratio": "16:9",
+      "file_size": 1234567,
+      "file_type": "image/jpeg",
+      "created_at": "2024-05-01 12:00:00",
+      "path": "https://w.wallhaven.cc/full/ab/wallhaven-abc123.jpg",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/ab/abc123.jpg",
+        "original": "https://th.wallhaven.cc/orig/ab/abc123.jpg",
+        "small": "https://th.wallhaven.cc/small/ab/abc123.jpg",
+        "medium": "https://th.wallhaven.cc/med/ab/abc123.jpg"
+      },
+      "colors": ["#112233", "#445566"]
+    },
+    {
+      "id": "def456",
+      "url": "https://wallhaven.cc/w/def456",
+      "short_url": "https://whvn.cc/def456",
+      "slug": "neon-city-night",
+      "category": "general",
+      "purity": "sfw",
+      "dimension_x": 2560,
+      "dimension_y": 1440,
+      "resolution": "2560x1440",
+      "ratio": "16:9",
+      "file_size": 987654,
+      "file_type": "image/png",
+      "created_at": "2024-05-02 09:30:00",
+      "path": "https://w.wallhaven.cc/full/de/wallhaven-def456.png",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/de/def456.png"
+      },
+      "colors": []
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 5,
+    "per_page": 24,
+    "total": 100
+  }
+}

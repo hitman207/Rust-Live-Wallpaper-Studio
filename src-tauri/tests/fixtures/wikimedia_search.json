@@ -1,0 +1,60 @@
+{
+  "query": {
+    "pages": [
+      {
+        "pageid": 123456,
+        "ns": 6,
+        "title": "File:Mountain lake at sunrise.jpg",
+        "imageinfo": [
+          {
+            "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Mountain_lake_at_sunrise.jpg",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Mountain_lake_at_sunrise.jpg",
+            "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Mountain_lake_at_sunrise.jpg/640px-Mountain_lake_at_sunrise.jpg",
+            "thumbwidth": 640,
+            "thumbheight": 360,
+            "width": 3840,
+            "height": 2160,
+            "size": 1234567,
+            "mime": "image/jpeg",
+            "extmetadata": {
+              "Artist": {
+                "value": "<a href=\"https://commons.wikimedia.org/wiki/User:Jane\">Jane Doe</a>",
+                "source": "wikitext"
+              },
+              "LicenseShortName": { "value": "CC BY-SA 4.0" },
+              "LicenseUrl": { "value": "https://creativecommons.org/licenses/by-sa/4.0/" },
+              "ImageDescription": { "value": "A mountain lake at sunrise" }
+            }
+          }
+        ]
+      },
+      {
+        "pageid": 789012,
+        "ns": 6,
+        "title": "File:Blue whale breach.png",
+        "imageinfo": [
+          {
+            "url": "https://upload.wikimedia.org/wikipedia/commons/b/bc/Blue_whale_breach.png",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Blue_whale_breach.png",
+            "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bc/Blue_whale_breach.png/640px-Blue_whale_breach.png",
+            "thumbwidth": 640,
+            "thumbheight": 400,
+            "width": 2560,
+            "height": 1600,
+            "size": 2048000,
+            "mime": "image/png",
+            "extmetadata": {
+              "Artist": { "value": "John Smith" },
+              "LicenseShortName": { "value": "CC BY 2.0" },
+              "LicenseUrl": { "value": "https://creativecommons.org/licenses/by/2.0/" }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "continue": {
+    "gsroffset": 24,
+    "continue": "gsroffset||"
+  }
+}
