@@ -10,6 +10,7 @@ pub mod models;
 pub mod paths;
 pub mod providers;
 pub mod settings;
+pub mod shortcut;
 pub mod state;
 pub mod static_wallpaper;
 pub mod thumbnails;
@@ -57,6 +58,9 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::discover().expect("could not locate application folders");
             paths.ensure_dirs().expect("could not create application folders");
+            if let (Ok(desktop), Ok(exe)) = (AppPaths::desktop_dir(), std::env::current_exe()) {
+                let _ = shortcut::ensure_desktop_shortcut(&desktop, &exe);
+            }
             let db = Db::open(&paths.db_path).expect("could not open the library database");
             let settings = Settings::load(&db).expect("could not load settings");
             let state = AppState::new(paths, db, settings, app.handle().clone())?;

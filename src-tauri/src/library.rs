@@ -277,7 +277,11 @@ impl Library {
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let wallpaper = self.db.get(id).ok_or_else(|| "Wallpaper not found".to_string())?;
         let path = PathBuf::from(&wallpaper.path);
-        let managed = [&self.paths.images_dir, &self.paths.live_dir]
+        let managed = [
+            &self.paths.images_dir,
+            &self.paths.live_dir,
+            &self.paths.downloads_dir,
+        ]
             .iter()
             .any(|dir| path.starts_with(dir));
         if !managed {

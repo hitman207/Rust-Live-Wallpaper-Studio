@@ -197,7 +197,9 @@ pub async fn set_static_wallpaper(
         return Err("Only static images can be set as wallpaper".to_string());
     }
     let source = PathBuf::from(&wallpaper.path);
-    if !source.starts_with(&state.paths.images_dir) || !source.is_file() {
+    let managed = source.starts_with(&state.paths.images_dir)
+        || source.starts_with(&state.paths.downloads_dir);
+    if !managed || !source.is_file() {
         return Err("The wallpaper file is missing or outside the library".to_string());
     }
     if state.live.is_active() {

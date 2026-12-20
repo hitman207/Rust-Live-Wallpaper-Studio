@@ -10,6 +10,8 @@ pub struct AppPaths {
     pub images_dir: PathBuf,
     /// Managed live wallpapers: `<root>\Live`.
     pub live_dir: PathBuf,
+    /// Downloaded wallpapers: `<root>\Downloads` (or an existing download folder).
+    pub downloads_dir: PathBuf,
     /// Generated thumbnails.
     pub thumbs_dir: PathBuf,
     /// SQLite database file.
@@ -38,6 +40,7 @@ impl AppPaths {
             Ok(Self {
                 images_dir: root.join("Images"),
                 live_dir: root.join("Live"),
+                downloads_dir: choose_downloads_dir(&root),
                 thumbs_dir: cache.join("thumbs"),
                 db_path: app_data.join("wallpaper-studio.db"),
                 live_host_dir: local.join("Wallpaper Studio").join("live-webview"),
@@ -56,11 +59,28 @@ impl AppPaths {
             Ok(Self {
                 images_dir: root.join("Images"),
                 live_dir: root.join("Live"),
+                downloads_dir: choose_downloads_dir(&root),
                 thumbs_dir: cache.join("thumbs"),
                 db_path: app_data.join("wallpaper-studio.db"),
                 live_host_dir: cache.join("live-webview"),
                 root,
             })
+        }
+    }
+
+    /// The user's Desktop folder, used for the app shortcut.
+    pub fn desktop_dir() -> Result<PathBuf, String> {
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::Shell::FOLDERID_Desktop;
+            known_folder(&FOLDERID_Desktop)
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("Desktop"))
         }
     }
 
@@ -70,6 +90,7 @@ impl AppPaths {
             root: root.to_path_buf(),
             images_dir: root.join("Images"),
             live_dir: root.join("Live"),
+            downloads_dir: choose_downloads_dir(root),
             thumbs_dir: root.join("cache").join("thumbs"),
             db_path: root.join("wallpaper-studio.db"),
             live_host_dir: root.join("cache").join("live-webview"),
@@ -82,6 +103,7 @@ impl AppPaths {
             &self.root,
             &self.images_dir,
             &self.live_dir,
+            &self.downloads_dir,
             &self.thumbs_dir,
             &self.live_host_dir,
         ] {
@@ -92,6 +114,25 @@ impl AppPaths {
         }
         Ok(())
     }
+}
+
+/// Downloaded wallpapers live in a dedicated folder under the app root. An
+/// existing folder with a recognised name is reused instead of creating a
+/// second one.
+pub(crate) fn choose_downloads_dir(root: &Path) -> PathBuf {
+    const NAMES: [&str; 3] = ["Downloads", "Downloaded", "Saved"];
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if entry.path().is_dir()
+                && NAMES.iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
+            {
+                return entry.path();
+            }
+        }
+    }
+    root.join("Downloads")
 }
 
 #[cfg(windows)]
@@ -128,6 +169,20 @@ mod tests {
     }
 
     #[test]
+    fn downloads_dir_defaults_to_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(choose_downloads_dir(dir.path()), dir.path().join("Downloads"));
+    }
+
+    #[test]
+    fn downloads_dir_reuses_an_existing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("downloaded");
+        std::fs::create_dir(&existing).unwrap();
+        assert_eq!(choose_downloads_dir(dir.path()), existing);
+    }
+
+    #[test]
     fn ensure_dirs_creates_all_folders() {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::at(dir.path());
@@ -136,6 +191,7 @@ mod tests {
         assert!(paths.live_dir.is_dir());
         assert!(paths.thumbs_dir.is_dir());
         assert!(paths.live_host_dir.is_dir());
+        assert!(paths.downloads_dir.is_dir());
         assert!(paths.db_path.parent().unwrap().is_dir());
     }
 }

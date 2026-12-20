@@ -239,7 +239,7 @@ impl DownloadManager {
             check_stream_limit(self.max_bytes, length)?;
         }
 
-        let part = self.paths.images_dir.join(format!("{task_id}.part"));
+        let part = self.paths.downloads_dir.join(format!("{task_id}.part"));
         let mut bytes = Vec::new();
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
@@ -294,7 +294,7 @@ impl DownloadManager {
         }
 
         let id = Uuid::new_v4().to_string();
-        let dest = self.paths.images_dir.join(format!("{id}.{format}"));
+        let dest = self.paths.downloads_dir.join(format!("{id}.{format}"));
         std::fs::write(&part, &bytes).map_err(|e| format!("could not write download: {e}"))?;
         std::fs::rename(&part, &dest).map_err(|e| format!("could not store download: {e}"))?;
         let thumb = self.paths.thumbs_dir.join(format!("{id}.jpg"));
@@ -495,7 +495,7 @@ mod tests {
         assert_eq!(last.state, DownloadState::Done);
         assert_eq!(last.wallpaper_id.as_deref(), Some(wallpaper.id.as_str()));
         assert_eq!(rig.changed.load(Ordering::SeqCst), 1);
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 1);
     }
 
     #[tokio::test]
@@ -515,7 +515,7 @@ mod tests {
 
         assert_eq!(first.id, second.id);
         assert_eq!(rig.manager.db.counts().all, 1);
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 1);
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
@@ -537,7 +537,7 @@ mod tests {
 
         assert_eq!(first.id, second.id);
         assert_eq!(rig.manager.db.counts().all, 1);
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 1);
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
     }
 
@@ -560,7 +560,7 @@ mod tests {
         assert!(error.contains("not a supported image"), "{error}");
 
         assert_eq!(rig.manager.db.counts().all, 0);
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 0);
         assert!(rig.snapshot().iter().any(|e| {
             e.state == DownloadState::Failed && e.error.as_deref().is_some()
         }));
@@ -614,7 +614,7 @@ mod tests {
             let error = rig.run(item).await.expect_err("oversize must be rejected");
             assert!(error.contains("too large"), "{error}");
             assert_eq!(rig.manager.db.counts().all, 0);
-            assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 0);
+            assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 0);
         }
         assert!(rig.snapshot().iter().any(|e| e.state == DownloadState::Failed));
     }
@@ -645,7 +645,7 @@ mod tests {
             .expect_err("500 must fail");
         assert!(boom.contains("HTTP 500"), "{boom}");
 
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 0);
         assert_eq!(rig.manager.db.counts().all, 0);
     }
 
@@ -671,7 +671,7 @@ mod tests {
         assert!(error.contains("Already downloading"), "{error}");
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
         assert_eq!(rig.manager.db.counts().all, 1);
-        assert_eq!(std::fs::read_dir(&rig.manager.paths.images_dir).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&rig.manager.paths.downloads_dir).unwrap().count(), 1);
     }
 
     #[tokio::test]
