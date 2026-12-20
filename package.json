@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:live-host:debug": "node scripts/build-live-host.mjs debug",
+    "build:live-host": "node scripts/build-live-host.mjs release"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
