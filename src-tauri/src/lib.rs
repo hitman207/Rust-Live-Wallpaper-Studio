@@ -1,34 +1,166 @@
 pub mod commands;
 pub mod db;
+pub mod desktop_monitor;
+pub mod downloads;
 pub mod error;
+pub mod library;
+pub mod live_manager;
+pub mod media_probe;
 pub mod models;
 pub mod paths;
+pub mod providers;
 pub mod settings;
 pub mod state;
+pub mod static_wallpaper;
+pub mod thumbnails;
+pub mod tray;
 
-use crate::commands::{get_app_info, get_settings, update_settings};
+use crate::commands::{
+    download_remote, get_app_info, get_desktop_state, get_library_counts, get_providers,
+    get_settings, import_files, list_library, open_external, open_library_folder, pause_live,
+    pick_import_files, remove_wallpaper, reveal_wallpaper, search_remote, set_favorite,
+    set_live_wallpaper, set_static_wallpaper, stop_live, update_settings,
+};
 use crate::db::Db;
-use crate::models::Settings;
+use crate::desktop_monitor::{LiveOps, WallpaperSource};
+use crate::live_manager::LiveManager;
+use crate::models::{DesktopMode, DesktopState, Settings};
 use crate::paths::AppPaths;
 use crate::state::AppState;
+use crate::tray::{LiveTray, TrayActions};
+use std::sync::Arc;
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+
+struct WindowsWallpaperSource;
+
+impl WallpaperSource for WindowsWallpaperSource {
+    fn get_current(&self) -> Option<String> {
+        static_wallpaper::current_desktop_wallpaper().ok().flatten()
+    }
+}
+
+impl LiveOps for Arc<LiveManager> {
+    fn is_active(&self) -> bool {
+        LiveManager::is_active(self)
+    }
+
+    fn stop_live(&self) {
+        let _ = LiveManager::stop(self);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let paths = AppPaths::discover().expect("could not locate application folders");
-    paths.ensure_dirs().expect("could not create application folders");
-    let db = Db::open(&paths.db_path).expect("could not open the library database");
-    let settings = Settings::load(&db).expect("could not load settings");
-    let state = AppState::new(paths, db, settings).expect("could not build application state");
-
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(state)
+        .setup(|app| {
+            let paths = AppPaths::discover().expect("could not locate application folders");
+            paths.ensure_dirs().expect("could not create application folders");
+            let db = Db::open(&paths.db_path).expect("could not open the library database");
+            let settings = Settings::load(&db).expect("could not load settings");
+            let state = AppState::new(paths, db, settings, app.handle().clone())?;
+
+            let live = Arc::clone(&state.live);
+            let actions = TrayActions {
+                open: Arc::new(|app| {
+                    let _ = tray::show_main_window(app, "main");
+                }),
+                toggle_pause: Arc::new(move |app| {
+                    let paused = live.status().phase != crate::models::LivePhase::PausedUser;
+                    let status = live.pause(paused).unwrap_or_else(|_| live.status());
+                    let _ = app.state::<LiveTray>().sync_status(&status);
+                }),
+                stop: Arc::new(|app| {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        let status = state.live.stop();
+                        let _ = app.state::<LiveTray>().sync_status(&status);
+                    }
+                }),
+                quit: Arc::new(|app| {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        state.live.stop();
+                    }
+                    app.exit(0);
+                }),
+            };
+            let tray = LiveTray::build(app.handle(), actions)?;
+            app.manage(tray);
+
+            let monitor_db = state.db.clone();
+            let monitor_app = app.handle().clone();
+            let monitor_live = Arc::clone(&state.live);
+            let known_paths = move || {
+                monitor_db
+                    .list(models::LibraryFilter::All, None)
+                    .into_iter()
+                    .map(|item| (item.id, item.path))
+                    .collect::<Vec<_>>()
+            };
+            let emit = move |mode: DesktopMode, static_wallpaper_id: Option<String>| {
+                let _ = monitor_app.emit(
+                    "desktop-changed",
+                    DesktopState {
+                        mode,
+                        static_wallpaper_id,
+                        live: monitor_live.status(),
+                    },
+                );
+            };
+            Arc::clone(&state.monitor).spawn(
+                WindowsWallpaperSource,
+                Arc::clone(&state.live),
+                known_paths,
+                emit,
+            );
+
+            app.manage(state);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
             get_settings,
-            update_settings
+            update_settings,
+            get_providers,
+            search_remote,
+            download_remote,
+            pick_import_files,
+            import_files,
+            list_library,
+            get_library_counts,
+            set_favorite,
+            remove_wallpaper,
+            reveal_wallpaper,
+            open_library_folder,
+            open_external,
+            set_static_wallpaper,
+            set_live_wallpaper,
+            pause_live,
+            stop_live,
+            get_desktop_state
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                if let Some(state) = window.try_state::<AppState>() {
+                    if state.live.is_active() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        state.live.stop();
+                    }
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.live.stop();
+                }
+            }
+        });
 }

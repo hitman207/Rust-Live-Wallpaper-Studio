@@ -5,10 +5,11 @@ use crate::models::{LibraryCounts, LibraryFilter, Origin, Wallpaper, WallpaperKi
 use rusqlite::{Connection, Row};
 use std::path::Path;
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+#[derive(Clone)]
 pub struct Db {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 fn parsed<T: FromStr>(row: &Row<'_>, column: &str) -> rusqlite::Result<T> {
@@ -57,7 +58,7 @@ fn escape_like(value: &str) -> String {
 impl Db {
     pub fn open(path: &Path) -> Result<Self, AppError> {
         let db = Self {
-            conn: Mutex::new(Connection::open(path)?),
+            conn: Arc::new(Mutex::new(Connection::open(path)?)),
         };
         db.init_schema()?;
         Ok(db)
@@ -65,7 +66,7 @@ impl Db {
 
     pub fn open_in_memory() -> Result<Self, AppError> {
         let db = Self {
-            conn: Mutex::new(Connection::open_in_memory()?),
+            conn: Arc::new(Mutex::new(Connection::open_in_memory()?)),
         };
         db.init_schema()?;
         Ok(db)
