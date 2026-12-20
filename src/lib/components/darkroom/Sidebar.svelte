@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from "../../store.svelte";
+  import brandLogo from "../../../../assets/logo-options/logo-1-minimal.svg?raw";
 
   const view = $derived(store.route.view);
 
@@ -57,7 +58,7 @@
 
 <div class="sidebar">
   <div class="brand">
-    <div class="mark">W</div>
+    <div class="mark">{@html brandLogo}</div>
     <span class="wordmark">WALLPAPER STUDIO</span>
   </div>
 
@@ -137,11 +138,14 @@
     height: 28px;
     flex: none;
     border-radius: 8px;
-    display: grid;
-    place-items: center;
-    background: var(--accent, #e6b450);
-    color: var(--accent-contrast, #14110a);
-    font: 700 16px var(--font-display, sans-serif);
+    overflow: hidden;
+  }
+
+  .mark :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
   }
 
   .wordmark {

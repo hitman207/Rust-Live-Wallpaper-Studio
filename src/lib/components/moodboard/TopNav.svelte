@@ -1,6 +1,7 @@
 <script lang="ts">
   import { store } from "../../store.svelte";
   import CommandPalette from "./CommandPalette.svelte";
+  import brandLogo from "../../../../assets/logo-options/logo-1-minimal.svg?raw";
 
   let paletteOpen = $state(false);
 
@@ -26,7 +27,7 @@
 <header class="topnav">
   <div class="inner">
     <button class="wordmark" onclick={() => (store.route = { view: "discover" })}>
-      <span class="dot" aria-hidden="true"></span>Wallpaper Studio
+      <span class="mark" aria-hidden="true">{@html brandLogo}</span>Wallpaper Studio
     </button>
 
     <nav aria-label="Primary">
@@ -89,6 +90,9 @@
   }
 
   .wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
     border: 0;
     background: none;
     padding: 0;
@@ -97,14 +101,20 @@
     white-space: nowrap;
   }
 
-  .dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 9px;
-    border-radius: 50%;
-    background: var(--accent, #b4552d);
-    vertical-align: 3px;
+  .mark {
+    display: block;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .mark :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
   }
 
   nav {

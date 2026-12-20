@@ -6,6 +6,7 @@
   import Toasts from "./lib/components/shared/Toasts.svelte";
   import ConfirmDialog from "./lib/components/shared/ConfirmDialog.svelte";
   import DropOverlay from "./lib/components/shared/DropOverlay.svelte";
+  import brandLogo from "../assets/logo-options/logo-1-minimal.svg?raw";
 
   onMount(() => {
     void store.init();
@@ -18,7 +19,7 @@
 
 {#if !store.initialized}
   <main class="splash">
-    <div class="mark">W</div>
+    <div class="mark">{@html brandLogo}</div>
     <h1>Wallpaper Studio</h1>
     <p>Loading your library…</p>
   </main>
@@ -47,13 +48,14 @@
     width: 44px;
     height: 44px;
     border-radius: 12px;
-    display: grid;
-    place-items: center;
-    background: var(--accent, #e6b450);
-    color: var(--accent-contrast, #14110a);
-    font-family: var(--font-display, sans-serif);
-    font-size: 24px;
-    font-weight: 700;
+    overflow: hidden;
+  }
+
+  .mark :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
   }
 
   h1 {
