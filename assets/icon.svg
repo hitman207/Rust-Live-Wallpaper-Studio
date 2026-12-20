@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0 L0 0 0 32" fill="none" stroke="#ff00ff" stroke-width="1" opacity="0.12"/>
+    </pattern>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00ffff"/>
+      <stop offset="1" stop-color="#ff00ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="#050505"/>
+  <rect width="512" height="512" rx="96" fill="url(#grid)"/>
+  <rect x="60" y="60" width="392" height="392" rx="64" fill="none" stroke="url(#neon)" stroke-width="3" filter="url(#glow)"/>
+  <path d="M132 150 L190 370 L256 250 L322 370 L380 150" fill="none" stroke="url(#neon)" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" filter="url(#glow)"/>
+  <path d="M132 150 L190 370 L256 250 L322 370 L380 150" fill="none" stroke="#ffffff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>
+</svg>
