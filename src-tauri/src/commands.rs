@@ -7,6 +7,8 @@ use crate::models::{
 };
 use crate::static_wallpaper;
 use crate::state::AppState;
+use crate::wallpaper_history;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -186,13 +188,11 @@ fn desktop_state(state: &AppState) -> DesktopState {
     }
 }
 
-#[tauri::command]
-pub async fn set_static_wallpaper(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    id: String,
-) -> Result<DesktopState, String> {
-    let wallpaper = state.db.get(&id).ok_or_else(|| "Wallpaper not found".to_string())?;
+/// Apply a library image to the desktop and remember it as the current static
+/// wallpaper. Shared by the command and the tray controls; the caller emits
+/// `desktop-changed`.
+pub fn apply_static(state: &AppState, id: &str) -> Result<DesktopState, String> {
+    let wallpaper = state.db.get(id).ok_or_else(|| "Wallpaper not found".to_string())?;
     if wallpaper.kind != WallpaperKind::Image {
         return Err("Only static images can be set as wallpaper".to_string());
     }
@@ -202,35 +202,127 @@ pub async fn set_static_wallpaper(
     if !managed || !source.is_file() {
         return Err("The wallpaper file is missing or outside the library".to_string());
     }
+    // Remember what the desktop showed before the app changed it, once.
+    let current = static_wallpaper::current_desktop_wallpaper().ok().flatten();
+    wallpaper_history::ensure_baseline(&state.db, current.as_deref())?;
+
     if state.live.is_active() {
         state.live.stop();
     }
     let format = wallpaper.format.clone();
     let cache = state.paths.thumbs_dir.parent().unwrap_or(&state.paths.thumbs_dir).join("desktop");
-    let source_id = id.clone();
-    let target = tauri::async_runtime::spawn_blocking(move || {
-        static_wallpaper::prepare_static_source(&source_id, &source, &format, &cache)
-    })
-    .await
-    .map_err(|e| format!("wallpaper preparation failed: {e}"))??;
-    let apply_target = target.clone();
-    tauri::async_runtime::spawn_blocking(move || static_wallpaper::set_desktop_wallpaper(&apply_target))
-        .await
-        .map_err(|e| format!("wallpaper apply failed: {e}"))??;
+    let target = static_wallpaper::prepare_static_source(id, &source, &format, &cache)?;
+    static_wallpaper::set_desktop_wallpaper(&target)?;
 
-    state.db.set_meta("static_wallpaper_id", &id)?;
+    state.db.set_meta("static_wallpaper_id", id)?;
     state.db.set_meta("static_wallpaper_path", &target.to_string_lossy())?;
     let snapshot = DesktopSnapshot {
         mode: DesktopMode::Static,
-        static_id: Some(id.clone()),
+        static_id: Some(id.to_string()),
         expected_path: Some(static_wallpaper::normalize_wallpaper_path(&target.to_string_lossy())),
         live_baseline: None,
     };
     state.monitor.set_snapshot(snapshot);
-    let result = desktop_state(&state);
+    wallpaper_history::record(&state.db, id);
+    Ok(desktop_state(state))
+}
+
+/// Pick the id after `current` in `ids`, wrapping around. Unknown or missing
+/// `current` starts at the first id.
+fn next_id(ids: &[String], current: Option<&str>) -> Option<String> {
+    if ids.is_empty() {
+        return None;
+    }
+    let index = current.and_then(|current| ids.iter().position(|id| id == current));
+    let next = index.map_or(0, |index| (index + 1) % ids.len());
+    Some(ids[next].clone())
+}
+
+/// Switch to the next static wallpaper in the library.
+pub fn apply_next_wallpaper(state: impl Deref<Target = AppState>) -> Result<DesktopState, String> {
+    let state: &AppState = &state;
+    let ids: Vec<String> = state
+        .db
+        .list(LibraryFilter::All, None)
+        .into_iter()
+        .filter(|item| item.kind == WallpaperKind::Image)
+        .map(|item| item.id)
+        .collect();
+    let current = state.db.get_meta("static_wallpaper_id").filter(|id| !id.is_empty());
+    match next_id(&ids, current.as_deref()) {
+        Some(id) => apply_static(state, &id),
+        None => Err("No static wallpapers in the library".to_string()),
+    }
+}
+
+/// Go back to the wallpaper applied before the current one.
+pub fn apply_previous_wallpaper(state: impl Deref<Target = AppState>) -> Result<DesktopState, String> {
+    let id = wallpaper_history::previous(&state.db)
+        .ok_or_else(|| "No previous wallpaper to go back to".to_string())?;
+    apply_static(&state, &id)
+}
+
+/// Restore the wallpaper the desktop had before the app changed it.
+pub fn apply_revert_wallpaper(state: impl Deref<Target = AppState>) -> Result<DesktopState, String> {
+    let state: &AppState = &state;
+    let baseline = wallpaper_history::baseline(&state.db)
+        .ok_or_else(|| "No original wallpaper was saved".to_string())?;
+    if state.live.is_active() {
+        state.live.stop();
+    }
+    static_wallpaper::set_desktop_wallpaper(Path::new(&baseline))?;
+    state.db.set_meta("static_wallpaper_id", "")?;
+    state.db.set_meta("static_wallpaper_path", "")?;
+    state.monitor.set_snapshot(DesktopSnapshot {
+        mode: DesktopMode::None,
+        static_id: None,
+        expected_path: Some(static_wallpaper::normalize_wallpaper_path(&baseline)),
+        live_baseline: None,
+    });
+    Ok(desktop_state(state))
+}
+
+fn emit_desktop(app: &AppHandle, result: DesktopState) -> Result<DesktopState, String> {
     app.emit("desktop-changed", &result)
         .map_err(|e| format!("could not notify desktop change: {e}"))?;
     Ok(result)
+}
+
+#[tauri::command]
+pub fn set_static_wallpaper(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<DesktopState, String> {
+    let result = apply_static(&state, &id)?;
+    emit_desktop(&app, result)
+}
+
+#[tauri::command]
+pub fn next_wallpaper(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DesktopState, String> {
+    let result = apply_next_wallpaper(state.inner())?;
+    emit_desktop(&app, result)
+}
+
+#[tauri::command]
+pub fn previous_wallpaper(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DesktopState, String> {
+    let result = apply_previous_wallpaper(state.inner())?;
+    emit_desktop(&app, result)
+}
+
+#[tauri::command]
+pub fn revert_wallpaper(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DesktopState, String> {
+    let result = apply_revert_wallpaper(state.inner())?;
+    emit_desktop(&app, result)
 }
 
 #[tauri::command]
@@ -299,5 +391,33 @@ impl AppState {
             self.db.clone(),
             Box::new(|| {}),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_id;
+
+    fn ids() -> Vec<String> {
+        ["a", "b", "c"].iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn next_id_walks_forward_and_wraps_around() {
+        let ids = ids();
+        assert_eq!(next_id(&ids, Some("a")).as_deref(), Some("b"));
+        assert_eq!(next_id(&ids, Some("c")).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn next_id_starts_at_first_when_current_is_missing_or_unknown() {
+        let ids = ids();
+        assert_eq!(next_id(&ids, None).as_deref(), Some("a"));
+        assert_eq!(next_id(&ids, Some("gone")).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn next_id_is_none_without_static_items() {
+        assert_eq!(next_id(&[], None), None);
     }
 }

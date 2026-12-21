@@ -15,12 +15,14 @@ pub mod state;
 pub mod static_wallpaper;
 pub mod thumbnails;
 pub mod tray;
+pub mod wallpaper_history;
 
 use crate::commands::{
-    download_remote, get_app_info, get_desktop_state, get_library_counts, get_providers,
-    get_settings, import_files, list_library, open_external, open_library_folder, pause_live,
-    pick_import_files, remove_wallpaper, reveal_wallpaper, search_remote, set_favorite,
-    set_live_wallpaper, set_static_wallpaper, stop_live, update_settings,
+    apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper, download_remote,
+    get_app_info, get_desktop_state, get_library_counts, get_providers, get_settings, import_files,
+    list_library, next_wallpaper, open_external, open_library_folder, pause_live, pick_import_files,
+    previous_wallpaper, remove_wallpaper, reveal_wallpaper, revert_wallpaper, search_remote,
+    set_favorite, set_live_wallpaper, set_static_wallpaper, stop_live, update_settings,
 };
 use crate::db::Db;
 use crate::desktop_monitor::{LiveOps, WallpaperSource};
@@ -58,6 +60,11 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::discover().expect("could not locate application folders");
             paths.ensure_dirs().expect("could not create application folders");
+            // Launch straight into the background: the app lives in the tray and
+            // the window is reopened from the tray "Open" item.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
             // Only a packaged build should own the desktop shortcut: the debug
             // binary needs the Vite dev server and opens a console window.
             #[cfg(not(debug_assertions))]
@@ -82,6 +89,39 @@ pub fn run() {
                     if let Some(state) = app.try_state::<AppState>() {
                         let status = state.live.stop();
                         let _ = app.state::<LiveTray>().sync_status(&status);
+                    }
+                }),
+                change_wallpaper: Arc::new(move |app| {
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    if let Ok(desktop) = apply_next_wallpaper(state) {
+                        let _ = app.emit("desktop-changed", &desktop);
+                        if let Some(tray) = app.try_state::<LiveTray>() {
+                            let _ = tray.sync_status(&desktop.live);
+                        }
+                    }
+                }),
+                previous_wallpaper: Arc::new(move |app| {
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    if let Ok(desktop) = apply_previous_wallpaper(state) {
+                        let _ = app.emit("desktop-changed", &desktop);
+                        if let Some(tray) = app.try_state::<LiveTray>() {
+                            let _ = tray.sync_status(&desktop.live);
+                        }
+                    }
+                }),
+                revert_wallpaper: Arc::new(move |app| {
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
+                    if let Ok(desktop) = apply_revert_wallpaper(state) {
+                        let _ = app.emit("desktop-changed", &desktop);
+                        if let Some(tray) = app.try_state::<LiveTray>() {
+                            let _ = tray.sync_status(&desktop.live);
+                        }
                     }
                 }),
                 quit: Arc::new(|app| {
@@ -144,21 +184,20 @@ pub fn run() {
             set_live_wallpaper,
             pause_live,
             stop_live,
-            get_desktop_state
+            get_desktop_state,
+            next_wallpaper,
+            previous_wallpaper,
+            revert_wallpaper
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
                 }
-                if let Some(state) = window.try_state::<AppState>() {
-                    if state.live.is_active() {
-                        api.prevent_close();
-                        let _ = window.hide();
-                    } else {
-                        state.live.stop();
-                    }
-                }
+                // Closing the window never quits: the app keeps running in the
+                // tray and only the tray "Quit" item exits the process.
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .build(tauri::generate_context!())
