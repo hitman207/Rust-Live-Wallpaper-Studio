@@ -63,6 +63,7 @@ class AppStore {
   librarySearch = $state("");
   selectedId = $state<string | null>(null);
   remotePreview = $state<RemoteWallpaper | null>(null);
+  previewOpen = $state(false);
   downloads = $state<Record<string, DownloadEvent>>({});
   discover = $state<DiscoverState>({
     providerId: "wallhaven",
@@ -277,16 +278,27 @@ class AppStore {
   selectLibraryItem(id: string) {
     this.selectedId = id;
     this.remotePreview = null;
+    this.previewOpen = true;
   }
 
   selectRemote(item: RemoteWallpaper) {
     this.remotePreview = item;
     this.selectedId = null;
+    this.previewOpen = true;
   }
 
   clearSelection() {
     this.selectedId = null;
     this.remotePreview = null;
+    this.previewOpen = false;
+  }
+
+  openPreview() {
+    if (this.selectedId !== null || this.remotePreview !== null) this.previewOpen = true;
+  }
+
+  closePreview() {
+    this.previewOpen = false;
   }
 
   async setProvider(id: string) {

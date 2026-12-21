@@ -21,3 +21,45 @@ export function formatDuration(ms: number): string {
   }
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
+
+const isPositiveDimension = (n: number | null | undefined): n is number =>
+  typeof n === "number" && Number.isFinite(n) && n > 0;
+
+export function formatResolution(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): string {
+  if (!isPositiveDimension(width) || !isPositiveDimension(height)) return "—";
+  return `${width} × ${height}`;
+}
+
+const ASPECT_RATIOS: Array<[number, string]> = [
+  [16 / 9, "16:9"],
+  [16 / 10, "16:10"],
+  [4 / 3, "4:3"],
+  [3 / 2, "3:2"],
+  [64 / 27, "21:9"],
+  [21 / 9, "21:9"],
+  [9 / 16, "9:16"],
+  [10 / 16, "10:16"],
+  [3 / 4, "3:4"],
+  [2 / 3, "2:3"],
+  [1, "1:1"],
+];
+
+export function formatAspectRatio(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): string {
+  if (!isPositiveDimension(width) || !isPositiveDimension(height)) return "—";
+  const ratio = width / height;
+  for (const [target, label] of ASPECT_RATIOS) {
+    if (Math.abs(ratio - target) / target < 0.015) return label;
+  }
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const divisor = gcd(width, height);
+  const w = width / divisor;
+  const h = height / divisor;
+  if (w <= 40 && h <= 40) return `${w}:${h}`;
+  return `${ratio.toFixed(2)}:1`;
+}

@@ -74,7 +74,10 @@
 
 <svelte:window
   onkeydown={(event) => {
-    if (event.key === "Escape") store.clearSelection();
+    if (event.key === "Escape") {
+      if (store.previewOpen) store.closePreview();
+      else store.clearSelection();
+    }
   }}
 />
 

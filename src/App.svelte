@@ -6,6 +6,7 @@
   import Toasts from "./lib/components/shared/Toasts.svelte";
   import ConfirmDialog from "./lib/components/shared/ConfirmDialog.svelte";
   import DropOverlay from "./lib/components/shared/DropOverlay.svelte";
+  import PreviewPopup from "./lib/components/shared/PreviewPopup.svelte";
   import brandLogo from "../assets/logo-options/logo-1-minimal.svg?raw";
 
   onMount(() => {
@@ -32,6 +33,7 @@
 <Toasts />
 <ConfirmDialog />
 <DropOverlay />
+<PreviewPopup />
 
 <style>
   .splash {

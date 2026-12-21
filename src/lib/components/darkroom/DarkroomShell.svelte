@@ -14,7 +14,8 @@
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
-      store.clearSelection();
+      if (store.previewOpen) store.closePreview();
+      else store.clearSelection();
       return;
     }
     if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
