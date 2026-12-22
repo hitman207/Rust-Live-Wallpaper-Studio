@@ -5,10 +5,10 @@
 //! callbacks so this module never reaches into `AppState` and can be built
 //! independently of the live manager wiring.
 
-use crate::models::LiveStatus;
+use crate::models::{LivePhase, LiveStatus};
 use std::sync::Arc;
-use tauri::menu::{IsMenuItem, Menu, MenuItem};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::menu::{MenuBuilder, MenuItem};
+use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Callbacks invoked by the tray menu items. `lib.rs` supplies closures that
@@ -23,63 +23,80 @@ pub struct TrayActions {
     pub revert_wallpaper: Arc<dyn Fn(&AppHandle) + Send + Sync>,
 }
 
-/// Owns the tray icon and the menu item whose label changes with pause state.
+/// Owns the tray icon and the live-playback menu items whose state changes
+/// with the reported live phase.
 pub struct LiveTray {
     icon: TrayIcon,
     toggle: MenuItem<tauri::Wry>,
+    stop: MenuItem<tauri::Wry>,
+}
+
+fn is_open_double_click(event: &TrayIconEvent) -> bool {
+    matches!(
+        event,
+        TrayIconEvent::DoubleClick {
+            button: MouseButton::Left,
+            ..
+        }
+    )
+}
+
+fn is_user_paused(phase: LivePhase) -> bool {
+    phase == LivePhase::PausedUser
+}
+
+fn pause_label(phase: LivePhase) -> &'static str {
+    if is_user_paused(phase) {
+        "Resume live wallpaper"
+    } else {
+        "Pause live wallpaper"
+    }
+}
+
+fn pause_enabled(phase: LivePhase) -> bool {
+    !matches!(
+        phase,
+        LivePhase::Idle | LivePhase::Starting | LivePhase::Error
+    )
+}
+
+fn stop_enabled(phase: LivePhase) -> bool {
+    phase != LivePhase::Idle
 }
 
 impl LiveTray {
     /// Build and attach the tray. The icon is visible from the start.
     pub fn build(app: &AppHandle, actions: TrayActions) -> Result<Self, String> {
-        let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)
-            .map_err(|error| format!("could not build Open tray item: {error}"))?;
-        let change_wallpaper = MenuItem::with_id(
-            app,
-            "change_wallpaper",
-            "Change wallpaper",
-            true,
-            None::<&str>,
-        )
-        .map_err(|error| format!("could not build Change wallpaper tray item: {error}"))?;
-        let previous_wallpaper = MenuItem::with_id(
-            app,
-            "previous_wallpaper",
-            "Previous wallpaper",
-            true,
-            None::<&str>,
-        )
-        .map_err(|error| format!("could not build Previous wallpaper tray item: {error}"))?;
-        let revert_wallpaper = MenuItem::with_id(
-            app,
-            "revert_wallpaper",
-            "Revert to original",
-            true,
-            None::<&str>,
-        )
-        .map_err(|error| format!("could not build Revert to original tray item: {error}"))?;
-        let toggle = MenuItem::with_id(app, "toggle_pause", "Pause", true, None::<&str>)
-            .map_err(|error| format!("could not build Pause tray item: {error}"))?;
-        let stop = MenuItem::with_id(app, "stop", "Stop", true, None::<&str>)
-            .map_err(|error| format!("could not build Stop tray item: {error}"))?;
-        let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)
-            .map_err(|error| format!("could not build Quit tray item: {error}"))?;
+        let item = |id: &str, label: &str, enabled: bool| {
+            MenuItem::with_id(app, id, label, enabled, None::<&str>)
+                .map_err(|error| format!("could not build {label} tray item: {error}"))
+        };
 
-        let menu = Menu::with_items(
-            app,
-            &[
-                &open as &dyn IsMenuItem<tauri::Wry>,
-                &change_wallpaper as &dyn IsMenuItem<tauri::Wry>,
-                &previous_wallpaper as &dyn IsMenuItem<tauri::Wry>,
-                &revert_wallpaper as &dyn IsMenuItem<tauri::Wry>,
-                &toggle as &dyn IsMenuItem<tauri::Wry>,
-                &stop as &dyn IsMenuItem<tauri::Wry>,
-                &quit as &dyn IsMenuItem<tauri::Wry>,
-            ],
-        )
-        .map_err(|error| format!("could not build tray menu: {error}"))?;
+        let open = item("open", "Open Wallpaper Studio", true)?;
+        let next = item("change_wallpaper", "Next wallpaper", true)?;
+        let previous = item("previous_wallpaper", "Previous wallpaper", true)?;
+        let revert = item("revert_wallpaper", "Restore original wallpaper", true)?;
+        // Live-only controls stay disabled until a live session is reported.
+        let toggle = item("toggle_pause", "Pause live wallpaper", false)?;
+        let stop = item("stop", "Stop live wallpaper", false)?;
+        let quit = item("quit", "Quit Wallpaper Studio", true)?;
+
+        let menu = MenuBuilder::new(app)
+            .item(&open)
+            .separator()
+            .item(&next)
+            .item(&previous)
+            .item(&revert)
+            .separator()
+            .item(&toggle)
+            .item(&stop)
+            .separator()
+            .item(&quit)
+            .build()
+            .map_err(|error| format!("could not build tray menu: {error}"))?;
 
         let on_open = actions.open.clone();
+        let on_double_click = actions.open.clone();
         let on_change = actions.change_wallpaper.clone();
         let on_previous = actions.previous_wallpaper.clone();
         let on_revert = actions.revert_wallpaper.clone();
@@ -105,13 +122,18 @@ impl LiveTray {
                 "quit" => on_quit(app),
                 _ => {}
             })
+            .on_tray_icon_event(move |tray, event| {
+                if is_open_double_click(&event) {
+                    on_double_click(tray.app_handle());
+                }
+            })
             .build(app)
             .map_err(|error| format!("could not build tray icon: {error}"))?;
 
         icon.set_visible(true)
             .map_err(|error| format!("could not show tray icon: {error}"))?;
 
-        Ok(Self { icon, toggle })
+        Ok(Self { icon, toggle, stop })
     }
 
     /// Toggle tray visibility. The tray is shown at build time and normally
@@ -123,17 +145,18 @@ impl LiveTray {
             .map_err(|error| format!("could not update tray visibility: {error}"))
     }
 
-    /// Swap the pause command label to match the reported phase. The icon stays
-    /// visible regardless of whether a live session is running.
+    /// Update the live-playback items to match the reported phase. The icon
+    /// stays visible regardless of whether a live session is running.
     pub fn sync_status(&self, status: &LiveStatus) -> Result<(), String> {
-        let label = if status.phase == crate::models::LivePhase::PausedUser {
-            "Resume"
-        } else {
-            "Pause"
-        };
         self.toggle
-            .set_text(label)
-            .map_err(|error| format!("could not update tray pause label: {error}"))
+            .set_text(pause_label(status.phase))
+            .map_err(|error| format!("could not update tray pause label: {error}"))?;
+        self.toggle
+            .set_enabled(pause_enabled(status.phase))
+            .map_err(|error| format!("could not update tray pause state: {error}"))?;
+        self.stop
+            .set_enabled(stop_enabled(status.phase))
+            .map_err(|error| format!("could not update tray stop state: {error}"))
     }
 }
 
@@ -159,4 +182,54 @@ pub fn quit_after_stop(app: &AppHandle, stop: &dyn Fn(&AppHandle)) {
     stop(app);
     app.emit("tray-quit", ()).ok();
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::tray::TrayIconId;
+    use tauri::{PhysicalPosition, Rect};
+
+    fn double_click(button: MouseButton) -> TrayIconEvent {
+        TrayIconEvent::DoubleClick {
+            id: TrayIconId::new("test"),
+            position: PhysicalPosition::new(0.0, 0.0),
+            rect: Rect::default(),
+            button,
+        }
+    }
+
+    #[test]
+    fn tray_double_click_opens_only_for_left_button() {
+        assert!(is_open_double_click(&double_click(MouseButton::Left)));
+        assert!(!is_open_double_click(&double_click(MouseButton::Right)));
+        assert!(!is_open_double_click(&double_click(MouseButton::Middle)));
+    }
+
+    #[test]
+    fn tray_pause_state_follows_live_phase() {
+        assert!(is_user_paused(LivePhase::PausedUser));
+        assert_eq!(pause_label(LivePhase::PausedUser), "Resume live wallpaper");
+        assert!(pause_enabled(LivePhase::PausedUser));
+        assert!(stop_enabled(LivePhase::PausedUser));
+
+        for phase in [
+            LivePhase::Playing,
+            LivePhase::PausedFullscreen,
+            LivePhase::PausedBattery,
+        ] {
+            assert!(!is_user_paused(phase), "expected {phase:?} not user-paused");
+            assert_eq!(pause_label(phase), "Pause live wallpaper");
+            assert!(pause_enabled(phase), "pause should be enabled in {phase:?}");
+            assert!(stop_enabled(phase), "stop should be enabled in {phase:?}");
+        }
+
+        for phase in [LivePhase::Idle, LivePhase::Starting, LivePhase::Error] {
+            assert!(!is_user_paused(phase));
+            assert!(!pause_enabled(phase), "pause should be disabled in {phase:?}");
+        }
+        assert!(!stop_enabled(LivePhase::Idle));
+        assert!(stop_enabled(LivePhase::Starting));
+        assert!(stop_enabled(LivePhase::Error));
+    }
 }

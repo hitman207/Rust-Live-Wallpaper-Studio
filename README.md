@@ -31,8 +31,9 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 - Import your own files via the file picker.
 
 ### Rotation & tray
-- Cycle through wallpapers with **Next**, **Previous**, and **Revert to original** from the tray or status bar.
-- Tray menu: **Open**, **Change wallpaper**, **Previous wallpaper**, **Revert to original**, **Pause/Resume**, **Stop**, and **Quit**.
+- Cycle through wallpapers with **Next**, **Previous**, and **Restore original wallpaper** from the tray or status bar.
+- Right-click tray menu: **Open Wallpaper Studio**, wallpaper controls (**Next**, **Previous**, **Restore original**), live controls (**Pause/Resume**, **Stop**), and **Quit Wallpaper Studio**.
+- **Double-click** the tray icon to open or focus the app.
 - Closing the main window hides it to the tray instead of exiting, so your wallpaper keeps running in the background.
 - A Desktop shortcut (`Wallpaper Studio.lnk`) is created automatically on first launch.
 
@@ -146,7 +147,7 @@ python src-tauri/tests/fixtures/generate.py
 - **Click** a wallpaper card to see its details in the right-side panel.
 - **Double-click** a card (or click **Open full preview** in the inspector) for the full-screen preview.
 - Press **`/`** anywhere in the app to focus search; press **Esc** to close a preview or clear the selection.
-- Use the **tray icon** to open the app, cycle wallpapers, pause/resume live playback, stop live playback, or quit.
+- **Double-click** the tray icon to open the app, or right-click it to cycle wallpapers, pause/resume live playback, stop live playback, or quit.
 - Closing the window hides the app to the tray — use **Quit** in the tray menu to fully exit.
 
 ---

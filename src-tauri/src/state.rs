@@ -50,6 +50,9 @@ impl AppState {
         let live_app = app.clone();
         let live = Arc::new(LiveManager::new(move |status| {
             let _ = live_app.emit("live-status", status);
+            if let Some(tray) = live_app.try_state::<crate::tray::LiveTray>() {
+                let _ = tray.sync_status(status);
+            }
             if status.phase == LivePhase::Error {
                 if let Some(window) = live_app.get_webview_window("main") {
                     let _ = window.show();

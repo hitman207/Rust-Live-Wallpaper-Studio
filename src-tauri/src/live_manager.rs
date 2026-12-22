@@ -177,8 +177,8 @@ pub struct LiveManager {
 }
 
 impl LiveManager {
-    /// Production constructor. `notify` is wired in `lib.rs` to emit
-    /// `live-status`, sync the tray label and show the main window on error.
+    /// Production constructor. `notify` is wired in `state.rs` to emit
+    /// `live-status`, sync the tray menu and show the main window on error.
     pub fn new(notify: impl Fn(&LiveStatus) + Send + Sync + 'static) -> Self {
         Self::with_io(
             Arc::new(ProcessHostLauncher),

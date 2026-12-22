@@ -68,7 +68,8 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(&paths.root, true)?;
             app.asset_protocol_scope().allow_directory(&paths.thumbs_dir, true)?;
             // Launch showing the main window; closing it keeps the app in the tray
-            // and the window is reopened from the tray "Open" item.
+            // and the window is reopened by double-clicking the tray icon or from
+            // the tray "Open Wallpaper Studio" item.
             // Only a packaged build should own the desktop shortcut: the debug
             // binary needs the Vite dev server and opens a console window.
             #[cfg(not(debug_assertions))]
@@ -85,8 +86,8 @@ pub fn run() {
                     let _ = tray::show_main_window(app, "main");
                 }),
                 toggle_pause: Arc::new(move |app| {
-                    let paused = live.status().phase != crate::models::LivePhase::PausedUser;
-                    let status = live.pause(paused).unwrap_or_else(|_| live.status());
+                    let paused = live.status().phase == crate::models::LivePhase::PausedUser;
+                    let status = live.pause(!paused).unwrap_or_else(|_| live.status());
                     let _ = app.state::<LiveTray>().sync_status(&status);
                 }),
                 stop: Arc::new(|app| {
