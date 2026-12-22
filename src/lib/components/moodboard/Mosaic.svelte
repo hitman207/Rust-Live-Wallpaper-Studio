@@ -113,7 +113,7 @@
           </span>
         </div>
 
-        <button class="hit" aria-label={`Select ${item.title}`} onclick={() => select(item)}></button>
+        <button class="hit" aria-label={`Select ${item.title}; double-click for full preview`} onclick={() => select(item)} ondblclick={() => store.openPreview()}></button>
 
         {#if "id" in item}
           <button

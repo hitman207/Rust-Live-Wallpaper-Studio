@@ -27,7 +27,7 @@
         "enable": true,
         "scope": [
           "$PICTURE/Wallpaper Studio/**",
-          "$LOCALAPPDATA/Wallpaper Studio/cache/**"
+          "$LOCALDATA/Wallpaper Studio/cache/**"
         ]
       }
     }

@@ -3,6 +3,7 @@
 
   let {
     src = null,
+    videoSrc = null,
     kind = "image",
     accent = null,
     label = "",
@@ -10,6 +11,7 @@
     fit = "cover",
   }: {
     src?: string | null;
+    videoSrc?: string | null;
     kind?: WallpaperKind;
     accent?: string | null;
     label?: string;
@@ -20,12 +22,31 @@
   let failed = $state(false);
   $effect(() => {
     void src;
+    void videoSrc;
     failed = false;
   });
+
+  function seekFirstFrame(event: Event & { currentTarget: HTMLVideoElement }) {
+    const video = event.currentTarget;
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = Math.min(0.1, video.duration / 2);
+    }
+  }
 </script>
 
 {#if src && !failed}
   <img {src} {alt} loading="lazy" decoding="async" style:object-fit={fit} onerror={() => (failed = true)} />
+{:else if videoSrc && !failed}
+  <!-- svelte-ignore a11y_media_has_caption -->
+  <video
+    src={videoSrc}
+    muted
+    playsinline
+    preload="metadata"
+    style:object-fit={fit}
+    onloadedmetadata={seekFirstFrame}
+    onerror={() => (failed = true)}
+  ></video>
 {:else}
   <div
     class="fallback"
@@ -38,6 +59,7 @@
 
 <style>
   img,
+  video,
   .fallback {
     width: 100%;
     height: 100%;

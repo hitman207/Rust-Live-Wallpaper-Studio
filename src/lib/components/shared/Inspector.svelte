@@ -41,7 +41,7 @@
         {#if libraryItem.origin !== "local"}<Badge tone="accent">{libraryItem.origin}</Badge>{/if}
       </div>
     </header>
-    <button class="btn preview-btn" onclick={() => store.openPreview()}>
+    <button class="btn preview-btn" title="Full preview" onclick={() => store.openPreview()}>
       <span>Open full preview</span>
       <span class="glyph" aria-hidden="true">⤢</span>
     </button>
@@ -119,7 +119,7 @@
         {/if}
       </div>
     </header>
-    <button class="btn preview-btn" onclick={() => store.openPreview()}>
+    <button class="btn preview-btn" title="Full preview" onclick={() => store.openPreview()}>
       <span>Open full preview</span>
       <span class="glyph" aria-hidden="true">⤢</span>
     </button>

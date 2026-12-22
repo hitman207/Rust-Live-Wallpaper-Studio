@@ -63,6 +63,10 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::discover().expect("could not locate application folders");
             paths.ensure_dirs().expect("could not create application folders");
+            // Static scope uses $PICTURE/$LOCALDATA, which can diverge from the
+            // runtime known folders (e.g. OneDrive-redirected Pictures).
+            app.asset_protocol_scope().allow_directory(&paths.root, true)?;
+            app.asset_protocol_scope().allow_directory(&paths.thumbs_dir, true)?;
             // Launch showing the main window; closing it keeps the app in the tray
             // and the window is reopened from the tray "Open" item.
             // Only a packaged build should own the desktop shortcut: the debug
@@ -210,4 +214,37 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::path::BaseDirectory;
+
+    #[test]
+    fn asset_scope_uses_valid_base_directories() {
+        let conf_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json");
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(conf_path).unwrap()).unwrap();
+        let scope = config["app"]["security"]["assetProtocol"]["scope"]
+            .as_array()
+            .unwrap();
+        let mut saw_thumbs = false;
+        for entry in scope {
+            let entry = entry.as_str().unwrap();
+            let variable = entry.split(['/', '\\']).next().unwrap();
+            let base = BaseDirectory::from_variable(variable);
+            assert!(
+                base.is_some(),
+                "invalid assetProtocol scope variable in {entry:?}"
+            );
+            if entry.to_ascii_lowercase().contains("cache") {
+                saw_thumbs = true;
+                assert!(
+                    matches!(base, Some(BaseDirectory::LocalData)),
+                    "thumbs scope must resolve to the local app data root, not $APPLOCALDATA: {entry:?}"
+                );
+            }
+        }
+        assert!(saw_thumbs, "expected a cache/thumbs entry in assetProtocol scope");
+    }
 }

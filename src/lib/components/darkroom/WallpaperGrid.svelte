@@ -3,6 +3,7 @@
   import { fileUrl, remoteKey } from "../../api";
   import { formatBytes } from "../../format";
   import { filterItems } from "../../library";
+  import { previewPaths } from "../../preview";
   import Thumb from "../shared/Thumb.svelte";
   import Badge from "../shared/Badge.svelte";
   import SearchFilters from "../shared/SearchFilters.svelte";
@@ -42,6 +43,15 @@
   });
 
   const countFor = (filter: LibraryFilter) => store.counts[filter];
+
+  const previewSrc = (item: Wallpaper) => {
+    const imagePath = previewPaths(item).imagePath;
+    return imagePath ? fileUrl(imagePath) : null;
+  };
+  const previewVideoSrc = (item: Wallpaper) => {
+    const videoPath = previewPaths(item).videoPath;
+    return videoPath ? fileUrl(videoPath) : null;
+  };
 
   const subtitle = (item: Wallpaper) =>
     item.width && item.height
@@ -96,10 +106,11 @@
 {#snippet libraryCard(item: Wallpaper)}
   <article class="card">
     <div class={{ tile: true, selected: store.selectedId === item.id }}>
-      <button class="hit" aria-label={`Select ${item.title}`} onclick={() => store.selectLibraryItem(item.id)}></button>
+      <button class="hit" aria-label={`Select ${item.title}; double-click for full preview`} onclick={() => store.selectLibraryItem(item.id)} ondblclick={() => store.openPreview()}></button>
       <div class="thumb">
         <Thumb
-          src={item.thumbPath ? fileUrl(item.thumbPath) : null}
+          src={previewSrc(item)}
+          videoSrc={previewVideoSrc(item)}
           accent={item.accentColor}
           kind={item.kind}
           label={item.format}
@@ -161,7 +172,7 @@
 {#snippet remoteCard(item: RemoteWallpaper)}
   <article class="card">
     <div class={{ tile: true, selected: selectedRemote(item) }}>
-      <button class="hit" aria-label={`Select ${item.title}`} onclick={() => store.selectRemote(item)}></button>
+      <button class="hit" aria-label={`Select ${item.title}; double-click for full preview`} onclick={() => store.selectRemote(item)} ondblclick={() => store.openPreview()}></button>
       <div class="thumb">
         <Thumb src={item.thumbUrl} alt={item.title} label={item.format} fit="cover" />
       </div>

@@ -278,13 +278,13 @@ class AppStore {
   selectLibraryItem(id: string) {
     this.selectedId = id;
     this.remotePreview = null;
-    this.previewOpen = true;
+    this.previewOpen = false;
   }
 
   selectRemote(item: RemoteWallpaper) {
     this.remotePreview = item;
     this.selectedId = null;
-    this.previewOpen = true;
+    this.previewOpen = false;
   }
 
   clearSelection() {
