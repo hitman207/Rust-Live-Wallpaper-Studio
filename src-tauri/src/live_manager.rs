@@ -42,6 +42,7 @@ pub trait HostLauncher: Send + Sync {
     fn launch(
         &self,
         spec: &LaunchSpec,
+        host_id: u64,
         events: mpsc::Sender<HostEvent>,
     ) -> Result<Box<dyn HostHandle>, String>;
 }
@@ -49,9 +50,9 @@ pub trait HostLauncher: Send + Sync {
 /// Everything the supervisor can learn from a host.
 pub enum HostEvent {
     /// One decoded line from the host's event pipe.
-    Line(String),
+    Line { host_id: u64, line: String },
     /// The host process exited (exit code when available).
-    Exited(Option<i32>),
+    Exited { host_id: u64, code: Option<i32> },
 }
 
 /// Deterministic replacement for `Instant::now()`.
@@ -117,6 +118,8 @@ struct LiveInner {
     ready: bool,
     launch_spec: Option<LaunchSpec>,
     host: Option<Box<dyn HostHandle>>,
+    host_id: Option<u64>,
+    next_host_id: u64,
     started_at: Option<Instant>,
     restart_times: Vec<Instant>,
     next_restart_at: Option<Instant>,
@@ -132,6 +135,8 @@ impl Default for LiveInner {
             ready: false,
             launch_spec: None,
             host: None,
+            host_id: None,
+            next_host_id: 0,
             started_at: None,
             restart_times: Vec::new(),
             next_restart_at: None,
@@ -213,6 +218,21 @@ impl LiveManager {
         settings: &Settings,
     ) -> Result<LiveStatus, String> {
         let spec = self.build_spec(wallpaper, settings);
+        // Stop any existing host before launching a replacement so only one
+        // wallpaper host process can ever be alive per app session. Events
+        // from the old host are ignored once its id is detached.
+        let previous_host = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.stopping = true;
+            inner.host_id = None;
+            inner.host.take()
+        };
+        if let Some(mut host) = previous_host {
+            let _ = host.send(r#"{"cmd":"stop"}"#);
+            let _ = host.wait_exit(STOP_GRACE_MS);
+            host.kill();
+        }
+
         let now = self.clock.now();
         {
             let mut inner = self.inner.lock().unwrap();
@@ -268,6 +288,7 @@ impl LiveManager {
             inner.stopping = true;
             inner.should_run = false;
             inner.next_restart_at = None;
+            inner.host_id = None;
             inner.host.take()
         };
 
@@ -351,9 +372,16 @@ impl LiveManager {
     }
 
     fn do_launch(&self, spec: &LaunchSpec) -> Result<(), String> {
-        match self.launcher.launch(spec, self.tx.clone()) {
+        let host_id = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.next_host_id = inner.next_host_id.wrapping_add(1);
+            inner.next_host_id
+        };
+        match self.launcher.launch(spec, host_id, self.tx.clone()) {
             Ok(host) => {
-                self.inner.lock().unwrap().host = Some(host);
+                let mut inner = self.inner.lock().unwrap();
+                inner.host = Some(host);
+                inner.host_id = Some(host_id);
                 Ok(())
             }
             Err(error) => {
@@ -365,6 +393,7 @@ impl LiveManager {
                     inner.stopping = false;
                     inner.next_restart_at = None;
                     inner.host = None;
+                    inner.host_id = None;
                     inner.status.clone()
                 };
                 (self.notify)(&status);
@@ -396,9 +425,15 @@ impl LiveManager {
     }
 
     fn handle_event(&self, event: HostEvent) {
+        let current_host_id = self.inner.lock().unwrap().host_id;
         match event {
-            HostEvent::Line(line) => self.handle_line(&line),
-            HostEvent::Exited(code) => self.handle_exited(code),
+            HostEvent::Line { host_id, line } if current_host_id == Some(host_id) => {
+                self.handle_line(&line)
+            }
+            HostEvent::Exited { host_id, code } if current_host_id == Some(host_id) => {
+                self.handle_exited(code)
+            }
+            _ => {}
         }
     }
 
@@ -446,6 +481,7 @@ impl LiveManager {
                     inner.should_run = false;
                     inner.stopping = false;
                     inner.next_restart_at = None;
+                    inner.host_id = None;
                     inner.host.take()
                 };
                 if let Some(host) = host.as_mut() {
@@ -463,6 +499,7 @@ impl LiveManager {
         let mut failed = None;
         {
             let mut inner = self.inner.lock().unwrap();
+            inner.host_id = None;
             if inner.stopping || !inner.should_run {
                 inner.host = None;
                 return;
@@ -533,7 +570,9 @@ impl LiveManager {
             let _ = self.do_launch(&spec);
         }
         if kill {
-            let mut host = self.inner.lock().unwrap().host.take();
+            let mut inner = self.inner.lock().unwrap();
+            inner.host_id = None;
+            let mut host = inner.host.take();
             if let Some(host) = host.as_mut() {
                 host.kill();
             }
@@ -551,6 +590,7 @@ impl Drop for LiveManager {
             let mut inner = self.inner.lock().unwrap();
             inner.should_run = false;
             inner.stopping = true;
+            inner.host_id = None;
             inner.host.take()
         };
         if let Some(host) = host.as_mut() {
@@ -585,6 +625,18 @@ pub fn live_host_exe_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not find wallpaper-live-host.exe.".to_string())
 }
 
+/// Append-only log path for the host's stderr (crash diagnostics).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn host_stderr_log_path(local_app_data: Option<&std::ffi::OsStr>) -> PathBuf {
+    match local_app_data.filter(|base| !base.is_empty()) {
+        Some(base) => PathBuf::from(base)
+            .join("Wallpaper Studio")
+            .join("live-host")
+            .join("stderr.log"),
+        None => std::env::temp_dir().join("wallpaper-studio-live-host-stderr.log"),
+    }
+}
+
 /// Production launcher: named-pipe server + sidecar process + reader/waiter
 /// threads. All pipe work happens before the child is spawned so the host can
 /// connect immediately.
@@ -596,6 +648,7 @@ impl HostLauncher for ProcessHostLauncher {
     fn launch(
         &self,
         spec: &LaunchSpec,
+        host_id: u64,
         events: mpsc::Sender<HostEvent>,
     ) -> Result<Box<dyn HostHandle>, String> {
         use std::os::windows::process::CommandExt;
@@ -673,7 +726,10 @@ impl HostLauncher for ProcessHostLauncher {
 
                     let mut lines = BufReader::new(reader).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        if pipe_events.send(HostEvent::Line(line)).is_err() {
+                        if pipe_events
+                            .send(HostEvent::Line { host_id, line })
+                            .is_err()
+                        {
                             break;
                         }
                     }
@@ -692,12 +748,25 @@ impl HostLauncher for ProcessHostLauncher {
             }
         }
 
+        let stderr = {
+            let log_path = host_stderr_log_path(std::env::var_os("LOCALAPPDATA").as_deref());
+            if let Some(dir) = log_path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)
+                .map(Stdio::from)
+                .unwrap_or_else(|_| Stdio::null())
+        };
+
         let child = Command::new(&exe)
             .args(spec.args())
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .map_err(|error| format!("Could not start the live wallpaper host: {error}"))?;
 
@@ -717,7 +786,10 @@ impl HostLauncher for ProcessHostLauncher {
                 };
                 match outcome {
                     Ok(Some(code)) => {
-                        let _ = waiter_events.send(HostEvent::Exited(Some(code)));
+                        let _ = waiter_events.send(HostEvent::Exited {
+                            host_id,
+                            code: Some(code),
+                        });
                         let _ = exit_tx.send(Some(code));
                         break;
                     }
@@ -743,6 +815,7 @@ impl HostLauncher for ProcessHostLauncher {
     fn launch(
         &self,
         _spec: &LaunchSpec,
+        _host_id: u64,
         _events: mpsc::Sender<HostEvent>,
     ) -> Result<Box<dyn HostHandle>, String> {
         Err("Live wallpapers are only supported on Windows.".to_string())
@@ -831,8 +904,9 @@ mod tests {
     }
 
     struct FakeLauncher {
-        events: Mutex<Option<mpsc::Sender<HostEvent>>>,
+        events: Mutex<Vec<(u64, mpsc::Sender<HostEvent>)>>,
         calls: Mutex<Vec<LaunchSpec>>,
+        host_ids: Mutex<Vec<u64>>,
         sent: Arc<Mutex<Vec<String>>>,
         killed: Arc<Mutex<bool>>,
         waited: Arc<Mutex<Vec<u64>>>,
@@ -843,8 +917,9 @@ mod tests {
     impl FakeLauncher {
         fn new(exit_immediately: bool) -> Arc<Self> {
             Arc::new(Self {
-                events: Mutex::new(None),
+                events: Mutex::new(Vec::new()),
                 calls: Mutex::new(Vec::new()),
+                host_ids: Mutex::new(Vec::new()),
                 sent: Arc::new(Mutex::new(Vec::new())),
                 killed: Arc::new(Mutex::new(false)),
                 waited: Arc::new(Mutex::new(Vec::new())),
@@ -854,27 +929,61 @@ mod tests {
         }
 
         fn emit(&self, line: &str) {
-            self.events
-                .lock()
-                .unwrap()
-                .as_ref()
-                .expect("launcher not used yet")
-                .send(HostEvent::Line(line.to_string()))
+            let events = self.events.lock().unwrap();
+            let (host_id, sender) = events.last().expect("launcher not used yet");
+            sender
+                .send(HostEvent::Line {
+                    host_id: *host_id,
+                    line: line.to_string(),
+                })
+                .unwrap();
+        }
+
+        fn emit_for_host(&self, host_id: u64, line: &str) {
+            let events = self.events.lock().unwrap();
+            let (_, sender) = events
+                .iter()
+                .find(|(id, _)| *id == host_id)
+                .expect("unknown host id");
+            sender
+                .send(HostEvent::Line {
+                    host_id,
+                    line: line.to_string(),
+                })
                 .unwrap();
         }
 
         fn emit_exit(&self) {
-            self.events
-                .lock()
-                .unwrap()
-                .as_ref()
-                .expect("launcher not used yet")
-                .send(HostEvent::Exited(Some(1)))
+            let events = self.events.lock().unwrap();
+            let (host_id, sender) = events.last().expect("launcher not used yet");
+            sender
+                .send(HostEvent::Exited {
+                    host_id: *host_id,
+                    code: Some(1),
+                })
+                .unwrap();
+        }
+
+        fn emit_exit_for_host(&self, host_id: u64) {
+            let events = self.events.lock().unwrap();
+            let (_, sender) = events
+                .iter()
+                .find(|(id, _)| *id == host_id)
+                .expect("unknown host id");
+            sender
+                .send(HostEvent::Exited {
+                    host_id,
+                    code: Some(1),
+                })
                 .unwrap();
         }
 
         fn launch_count(&self) -> usize {
             self.calls.lock().unwrap().len()
+        }
+
+        fn launch_ids(&self) -> Vec<u64> {
+            self.host_ids.lock().unwrap().clone()
         }
 
         fn commands(&self) -> Vec<String> {
@@ -886,15 +995,25 @@ mod tests {
         fn launch(
             &self,
             spec: &LaunchSpec,
+            host_id: u64,
             events: mpsc::Sender<HostEvent>,
         ) -> Result<Box<dyn HostHandle>, String> {
             self.calls.lock().unwrap().push(spec.clone());
+            self.host_ids.lock().unwrap().push(host_id);
             if let Some(error) = self.fail.lock().unwrap().clone() {
                 return Err(error);
             }
-            *self.events.lock().unwrap() = Some(events.clone());
+            self.events
+                .lock()
+                .unwrap()
+                .push((host_id, events.clone()));
             if self.exit_immediately {
-                events.send(HostEvent::Exited(Some(1))).unwrap();
+                events
+                    .send(HostEvent::Exited {
+                        host_id,
+                        code: Some(1),
+                    })
+                    .unwrap();
             }
             Ok(Box::new(RecordingHandle {
                 sent: self.sent.clone(),
@@ -982,6 +1101,33 @@ mod tests {
             ]
         );
         drop(calls);
+
+        launcher.emit(r#"{"type":"status","phase":"playing","message":null}"#);
+        manager.pump();
+        assert_eq!(manager.status().phase, LivePhase::Playing);
+    }
+
+    #[test]
+    fn starting_again_stops_old_host_and_ignores_its_late_events() {
+        let launcher = FakeLauncher::new(false);
+        let manager = harness(launcher.clone(), FakeClock::new(), Arc::new(Mutex::new(vec![])));
+        start(&manager).unwrap();
+        launcher.emit(r#"{"type":"status","phase":"playing","message":null}"#);
+        manager.pump();
+        assert_eq!(manager.status().phase, LivePhase::Playing);
+
+        start(&manager).unwrap();
+        assert_eq!(launcher.launch_count(), 2);
+        assert!(launcher.commands().contains(&r#"{"cmd":"stop"}"#.to_string()));
+        assert!(*launcher.killed.lock().unwrap());
+        assert_eq!(manager.status().phase, LivePhase::Starting);
+
+        let old_id = launcher.launch_ids()[0];
+        launcher.emit_for_host(old_id, r#"{"type":"status","phase":"paused_user","message":null}"#);
+        launcher.emit_for_host(old_id, r#"{"type":"error","message":"late error"}"#);
+        launcher.emit_exit_for_host(old_id);
+        manager.pump();
+        assert_eq!(manager.status().phase, LivePhase::Starting);
 
         launcher.emit(r#"{"type":"status","phase":"playing","message":null}"#);
         manager.pump();
@@ -1178,5 +1324,29 @@ mod tests {
         );
         assert!(*launcher.killed.lock().unwrap());
         assert_eq!(launcher.launch_count(), 1);
+    }
+
+    #[test]
+    fn host_stderr_log_path_uses_local_app_data_when_present() {
+        let path = host_stderr_log_path(Some(std::ffi::OsStr::new(
+            r"C:\Users\me\AppData\Local",
+        )));
+        assert_eq!(
+            path,
+            Path::new(r"C:\Users\me\AppData\Local")
+                .join("Wallpaper Studio")
+                .join("live-host")
+                .join("stderr.log")
+        );
+    }
+
+    #[test]
+    fn host_stderr_log_path_falls_back_to_temp_dir_when_missing() {
+        let expected = std::env::temp_dir().join("wallpaper-studio-live-host-stderr.log");
+        assert_eq!(host_stderr_log_path(None), expected);
+        assert_eq!(
+            host_stderr_log_path(Some(std::ffi::OsStr::new(""))),
+            expected
+        );
     }
 }

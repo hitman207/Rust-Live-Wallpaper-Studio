@@ -30,17 +30,50 @@
       var params = new URLSearchParams(location.search);
       var file = params.get("file");
       if (file) {
-        try {
-          file = decodeURIComponent(file);
-        } catch (e) {
-          /* keep the raw value if it was not percent-encoded */
-        }
-        video.src = "https://media.local/" + file.replace(/^\/+/, "");
+        video.src = "https://media.local/" + encodeURIComponent(file.replace(/^\/+/, ""));
         var attempt = video.play();
         if (attempt && typeof attempt.catch === "function") {
-          attempt.catch(function () { /* muted autoplay is normally allowed */ });
+          attempt.catch(function (error) {
+            report("play-rejected", {
+              message: String(error),
+              name: error && error.name ? error.name : ""
+            });
+          });
         }
       }
+
+      function report(type, extra) {
+        try {
+          var state = {
+            type: type,
+            src: video.currentSrc || video.src,
+            readyState: video.readyState,
+            networkState: video.networkState,
+            paused: video.paused,
+            currentTime: video.currentTime,
+            duration: video.duration,
+            videoWidth: video.videoWidth,
+            videoHeight: video.videoHeight,
+            visibility: document.visibilityState,
+            errorCode: video.error ? video.error.code : 0,
+            errorMessage: video.error ? video.error.message : ""
+          };
+          if (extra) {
+            for (var key in extra) state[key] = extra[key];
+          }
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify(state));
+          }
+        } catch (e) {
+          /* diagnostics must never break playback */
+        }
+      }
+
+      video.addEventListener("error", function () { report("video-error"); });
+      video.addEventListener("loadeddata", function () { report("video-ready"); });
+      video.addEventListener("playing", function () { report("video-playing"); });
+      video.addEventListener("stalled", function () { report("video-stalled"); });
+      setTimeout(function () { report("video-state"); }, 1500);
 
       // Called by the host process when the desktop wallpaper is paused/resumed.
       window.__wsSetPaused = function (paused) {
@@ -49,7 +82,12 @@
         } else {
           var result = video.play();
           if (result && typeof result.catch === "function") {
-            result.catch(function () {});
+            result.catch(function (error) {
+              report("play-rejected", {
+                message: String(error),
+                name: error && error.name ? error.name : ""
+              });
+            });
           }
         }
       };

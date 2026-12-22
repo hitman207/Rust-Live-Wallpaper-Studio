@@ -58,9 +58,6 @@ pub fn parent_and_insert_after(
 /// Result of [`attach_to_desktop`].
 #[derive(Clone, Copy, Debug)]
 pub struct AttachInfo {
-    pub parent: HWND,
-    pub insert_after: Option<HWND>,
-    pub raised: bool,
     pub bounds: RECT,
 }
 
@@ -206,12 +203,7 @@ pub fn attach_to_desktop(hwnd: HWND) -> Result<AttachInfo, String> {
     }
     .map_err(|e| format!("SetWindowPos: {e}"))?;
 
-    Ok(AttachInfo {
-        parent,
-        insert_after,
-        raised,
-        bounds,
-    })
+    Ok(AttachInfo { bounds })
 }
 
 fn synthetic_hwnd(value: usize) -> HWND {
