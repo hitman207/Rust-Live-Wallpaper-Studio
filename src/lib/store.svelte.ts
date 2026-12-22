@@ -315,13 +315,14 @@ class AppStore {
 
   async search(reset = true) {
     const d = this.discover;
+    const nextPage = reset ? 1 : d.page + 1;
     if (reset) {
       d.page = 1;
       d.results = [];
     }
     const query: SearchQuery = {
       text: d.text,
-      page: d.page,
+      page: nextPage,
       minWidth: d.minWidth,
       aspect: d.aspect,
       sort: d.sort,
