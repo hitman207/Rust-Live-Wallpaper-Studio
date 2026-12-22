@@ -55,16 +55,16 @@ impl LiveOps for Arc<LiveManager> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = tray::show_main_window(app, "main");
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let paths = AppPaths::discover().expect("could not locate application folders");
             paths.ensure_dirs().expect("could not create application folders");
-            // Launch straight into the background: the app lives in the tray and
-            // the window is reopened from the tray "Open" item.
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.hide();
-            }
+            // Launch showing the main window; closing it keeps the app in the tray
+            // and the window is reopened from the tray "Open" item.
             // Only a packaged build should own the desktop shortcut: the debug
             // binary needs the Vite dev server and opens a console window.
             #[cfg(not(debug_assertions))]
@@ -162,6 +162,7 @@ pub fn run() {
             );
 
             app.manage(state);
+            let _ = tray::show_main_window(app.handle(), "main");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
