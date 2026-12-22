@@ -410,6 +410,9 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
         desktop::attach_to_desktop(hwnd)?.bounds
     };
     let active_player = player::initialize(hwnd, &args.file, bounds)?;
+    if !args.windowed {
+        desktop::make_webview_click_through(hwnd);
+    }
 
     send_event(
         &mut client,
@@ -488,6 +491,9 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
         if last_poll.is_none_or(|last| last.elapsed() >= poll_interval) {
             state = system_monitor.poll(hwnd);
             last_poll = Some(Instant::now());
+            if !args.windowed {
+                desktop::make_webview_click_through(hwnd);
+            }
             if state.parent_exited {
                 break;
             }

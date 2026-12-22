@@ -53,6 +53,12 @@ controller.
   window) → child WebView visual. WebView2 receives the child visual as
   `RootVisualTarget`, the controller gets `SetIsVisible(true)`, and the device
   is committed.
+- Composition hosting creates a top-level `Chrome_WidgetWin_1` window in the
+  WebView2 browser process at the host bounds. It is visually transparent but
+  still hit-tests, so when the host sits behind desktop icons it swallows
+  desktop clicks. The host adds `WS_EX_TRANSPARENT` to that window (and rechecks
+  every poll) so clicks fall through; do not hide it, because hiding stops
+  composition rendering.
 - Browser arguments: `--autoplay-policy=no-user-gesture-required` plus
   `--disable-features=CalculateNativeWinOcclusion`,
   `--disable-backgrounding-occluded-windows`,

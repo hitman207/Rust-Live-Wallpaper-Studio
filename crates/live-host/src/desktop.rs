@@ -9,16 +9,18 @@ use std::mem::size_of;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use windows::core::w;
-use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
+use windows::core::{w, BOOL};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MapWindowPoints, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetClassNameW, GetParent, GetWindowLongPtrW, SendMessageTimeoutW,
-    SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
-    LWA_ALPHA, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, WS_EX_TRANSPARENT,
+    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetParent, GetWindowLongPtrW,
+    GetWindowTextW, SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent,
+    SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, LWA_ALPHA, SMTO_ABORTIFHUNG,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TRANSPARENT,
+    WS_POPUP,
 };
 
 /// Which Windows desktop composition layout is in effect.
@@ -139,6 +141,95 @@ fn scan_desktop(progman: HWND) -> Result<Discovery, String> {
     Ok(found)
 }
 
+/// WebView2 composition hosting creates this top-level window class in the
+/// browser process at the host bounds.
+const WEBVIEW_BROWSER_CLASS: &str = "Chrome_WidgetWin_1";
+
+/// Return `ex_style` with click-through hit testing enabled.
+pub fn click_through_exstyle(ex_style: isize) -> isize {
+    ex_style | (WS_EX_TRANSPARENT.0 as isize)
+}
+
+fn wide_matches(wide: &[u16], expected: &str) -> bool {
+    wide.len() == expected.len() && wide.iter().copied().eq(expected.encode_utf16())
+}
+
+struct ClickThroughSearch<'a> {
+    title: &'a [u16],
+    click_through: bool,
+}
+
+unsafe extern "system" fn make_webview_clicks_through(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let search = unsafe { &mut *(lparam.0 as *mut ClickThroughSearch<'_>) };
+    let mut class_name = [0u16; 64];
+    let class_len = unsafe { GetClassNameW(hwnd, &mut class_name) };
+    if class_len <= 0
+        || !wide_matches(&class_name[..class_len as usize], WEBVIEW_BROWSER_CLASS)
+    {
+        return BOOL(1);
+    }
+
+    let mut title = [0u16; 256];
+    let title_len = unsafe { GetWindowTextW(hwnd, &mut title) };
+    if title_len <= 0 || &title[..title_len as usize] != search.title {
+        return BOOL(1);
+    }
+
+    let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    if (ex_style as u32 & WS_EX_NOREDIRECTIONBITMAP.0) == 0 {
+        return BOOL(1);
+    }
+
+    let wanted = click_through_exstyle(ex_style);
+    if wanted != ex_style {
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    let current = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    search.click_through = (current as u32 & WS_EX_TRANSPARENT.0) != 0;
+    BOOL(1)
+}
+
+/// Keep WebView2's top-level composition window click-through.
+///
+/// The WebView2 browser process creates a visually transparent
+/// `Chrome_WidgetWin_1` window over the host bounds that still participates in
+/// hit-testing. When the host covers the desktop, that window swallows mouse
+/// input meant for desktop icons and the context menu. OR-ing
+/// `WS_EX_TRANSPARENT` lets input fall through without hiding the window
+/// (hiding it stops composition rendering). WebView2 can recreate or restyle
+/// the window, so callers re-run this periodically.
+pub fn make_webview_click_through(host: HWND) -> bool {
+    let mut title = [0u16; 256];
+    let title_len = unsafe { GetWindowTextW(host, &mut title) };
+    if title_len <= 0 {
+        return false;
+    }
+
+    let mut search = ClickThroughSearch {
+        title: &title[..title_len as usize],
+        click_through: false,
+    };
+    let _ = unsafe {
+        EnumWindows(
+            Some(make_webview_clicks_through),
+            LPARAM(&mut search as *mut ClickThroughSearch<'_> as isize),
+        )
+    };
+    search.click_through
+}
+
 /// Attach `hwnd` behind the desktop icons and return its new geometry.
 ///
 /// The window is only shown *after* it has been reparented and positioned, so
@@ -253,5 +344,23 @@ mod tests {
 
         assert_eq!(parent, progman);
         assert_eq!(insert_after, Some(defview));
+    }
+
+    #[test]
+    fn click_through_style_adds_transparent_and_keeps_existing_flags() {
+        let original = (WS_EX_LAYERED.0
+            | WS_EX_NOREDIRECTIONBITMAP.0
+            | WS_EX_NOACTIVATE.0) as isize;
+        let updated = click_through_exstyle(original);
+
+        assert_eq!(updated, original | WS_EX_TRANSPARENT.0 as isize);
+        assert_eq!(click_through_exstyle(updated), updated);
+    }
+
+    #[test]
+    fn wide_matches_compares_utf16_exactly() {
+        let class: Vec<u16> = WEBVIEW_BROWSER_CLASS.encode_utf16().collect();
+        assert!(wide_matches(&class, WEBVIEW_BROWSER_CLASS));
+        assert!(!wide_matches(&class, "Chrome_WidgetWin_0"));
     }
 }
