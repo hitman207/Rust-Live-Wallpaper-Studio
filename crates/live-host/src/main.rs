@@ -308,11 +308,25 @@ fn run() -> Result<(), String> {
             });
         }
     }
-    result
+    result.map(|_| ())
 }
 
 #[cfg(windows)]
-fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HostOutcome {
+    Stopped,
+    Restart,
+}
+
+#[cfg(windows)]
+const PROGRESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(windows)]
+const MAX_PAGE_RELOADS: u32 = 2;
+#[cfg(windows)]
+const RESUME_GAP: std::time::Duration = std::time::Duration::from_secs(5);
+
+#[cfg(windows)]
+fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<HostOutcome, String> {
     use std::time::{Duration, Instant};
 
     use ipc::{Command, Event};
@@ -437,9 +451,17 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
     let poll_interval = Duration::from_millis(250);
     let mut last_poll: Option<Instant> = None;
     let mut message = MSG::default();
+    let mut last_loop_at = Instant::now();
+    let mut was_locked = false;
+    let mut reload_attempts: u32 = 0;
+    let mut reloaded_at: Option<Instant> = None;
 
     loop {
         let mut should_exit = false;
+        let loop_now = Instant::now();
+        let resumed_from_sleep = loop_now.duration_since(last_loop_at) > RESUME_GAP;
+        last_loop_at = loop_now;
+        let mut just_unlocked = false;
 
         if let Some(client) = client.as_deref_mut() {
             loop {
@@ -490,6 +512,8 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
 
         if last_poll.is_none_or(|last| last.elapsed() >= poll_interval) {
             state = system_monitor.poll(hwnd);
+            just_unlocked = was_locked && !state.session_locked;
+            was_locked = state.session_locked;
             last_poll = Some(Instant::now());
             if !args.windowed {
                 desktop::make_webview_click_through(hwnd);
@@ -509,12 +533,62 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
         let next_paused = media_paused(next_phase, &inputs);
         if next_paused != paused {
             player::set_paused(&active_player, next_paused);
+            if paused && !next_paused {
+                player::reset_progress(&active_player, loop_now);
+            }
             paused = next_paused;
+        }
+
+        if (resumed_from_sleep || just_unlocked) && !next_paused {
+            if just_unlocked {
+                eprintln!("wallpaper-live-host: reloading player page after unlock");
+            } else {
+                eprintln!("wallpaper-live-host: reloading player page after resume");
+            }
+            if let Err(error) = player::reload(&active_player) {
+                eprintln!("wallpaper-live-host: reload player page failed: {error}");
+                return Ok(HostOutcome::Restart);
+            }
+            player::reset_progress(&active_player, loop_now);
+            reload_attempts = 0;
+            reloaded_at = Some(loop_now);
         }
 
         let playback = active_player.playback_status();
         if let Some(error) = playback.error() {
             return Err(error.to_string());
+        }
+        if let Some(at) = reloaded_at
+            && playback.last_progress_at().is_some_and(|t| t > at)
+        {
+            if reload_attempts > 0 {
+                eprintln!(
+                    "wallpaper-live-host: playback recovered after {reload_attempts} page reload(s)"
+                );
+            }
+            reload_attempts = 0;
+            reloaded_at = None;
+        }
+        if next_phase == LivePhase::Playing
+            && !next_paused
+            && playback.stalled_for(loop_now, PROGRESS_TIMEOUT)
+        {
+            if reload_attempts >= MAX_PAGE_RELOADS {
+                eprintln!(
+                    "wallpaper-live-host: playback still stalled after {MAX_PAGE_RELOADS} reloads; restarting host"
+                );
+                return Ok(HostOutcome::Restart);
+            }
+            reload_attempts += 1;
+            eprintln!(
+                "wallpaper-live-host: playback stalled; reloading player page ({reload_attempts}/{MAX_PAGE_RELOADS})"
+            );
+            if let Err(error) = player::reload(&active_player) {
+                eprintln!("wallpaper-live-host: reload player page failed: {error}");
+                return Ok(HostOutcome::Restart);
+            }
+            player::reset_progress(&active_player, loop_now);
+            reloaded_at = Some(loop_now);
         }
         let ready_to_report =
             next_phase != LivePhase::Playing || playback.can_report_playing(next_paused);
@@ -540,7 +614,7 @@ fn run_host(args: &Args, mut client: Option<&mut IpcClient>) -> Result<(), Strin
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    Ok(())
+    Ok(HostOutcome::Stopped)
 }
 
 #[cfg(windows)]

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, COREWEBVIEW2_COLOR,
@@ -44,6 +45,7 @@ pub struct PlaybackStatus {
     ready: bool,
     playing: bool,
     error: Option<String>,
+    last_progress_at: Option<Instant>,
 }
 
 impl PlaybackStatus {
@@ -57,6 +59,18 @@ impl PlaybackStatus {
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
+
+    pub fn stalled_for(&self, now: Instant, timeout: Duration) -> bool {
+        self.error.is_none()
+            && self.playing
+            && self
+                .last_progress_at
+                .is_some_and(|t| now.saturating_duration_since(t) >= timeout)
+    }
+
+    pub fn last_progress_at(&self) -> Option<Instant> {
+        self.last_progress_at
+    }
 }
 
 /// Accumulates diagnostics from WebView2 callbacks until the main loop polls.
@@ -65,6 +79,8 @@ pub struct PlaybackTracker {
     ready: bool,
     playing: bool,
     error: Option<String>,
+    last_current_time: Option<f64>,
+    last_progress_at: Option<Instant>,
 }
 
 impl PlaybackTracker {
@@ -73,7 +89,13 @@ impl PlaybackTracker {
             ready: self.ready,
             playing: self.playing,
             error: self.error.clone(),
+            last_progress_at: self.last_progress_at,
         }
+    }
+
+    fn reset_progress(&mut self, now: Instant) {
+        self.last_current_time = None;
+        self.last_progress_at = Some(now);
     }
 
     fn on_navigation(&mut self, ok: bool, status: i32) {
@@ -86,9 +108,28 @@ impl PlaybackTracker {
     }
 
     fn on_page_message(&mut self, json: &str) {
+        self.on_page_message_at(json, Instant::now());
+    }
+
+    fn on_page_message_at(&mut self, json: &str, now: Instant) {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
             return;
         };
+        if value.get("paused").and_then(serde_json::Value::as_bool) == Some(false) {
+            if let Some(t) = value
+                .get("currentTime")
+                .and_then(serde_json::Value::as_f64)
+            {
+                let advanced = self.last_progress_at.is_none()
+                    || self
+                        .last_current_time
+                        .map_or(true, |prev| (t - prev).abs() > 1e-6);
+                if advanced {
+                    self.last_current_time = Some(t);
+                    self.last_progress_at = Some(now);
+                }
+            }
+        }
         match value.get("type").and_then(serde_json::Value::as_str) {
             Some("video-ready") => self.ready = true,
             Some("video-playing") => {
@@ -131,6 +172,22 @@ impl Player {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .status()
     }
+}
+
+/// Restart the stall-detection grace window after an intentional reload/resume.
+pub fn reset_progress(player: &Player, now: Instant) {
+    player
+        .playback
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .reset_progress(now);
+}
+
+/// Reload the embedded player page in place.
+pub fn reload(player: &Player) -> Result<(), String> {
+    let webview = unsafe { player.controller.CoreWebView2() }
+        .map_err(|e| format!("reload player page: {e}"))?;
+    unsafe { webview.Reload() }.map_err(|e| format!("reload player page: {e}"))
 }
 
 fn video_error_message(value: &serde_json::Value) -> String {
@@ -357,7 +414,9 @@ unsafe fn initialize_inner(hwnd: HWND, video: &Path, bounds: RECT) -> Result<Pla
             let mut value = PWSTR::null();
             if unsafe { args.TryGetWebMessageAsString(&mut value) }.is_ok() {
                 let message = take_pwstr(value);
-                eprintln!("wallpaper-live-host: page: {message}");
+                if !message.contains("\"type\":\"video-progress\"") {
+                    eprintln!("wallpaper-live-host: page: {message}");
+                }
                 if let Ok(mut tracker) = message_playback.lock() {
                     tracker.on_page_message(&message);
                 }
@@ -614,5 +673,119 @@ mod tests {
             status.error.as_deref(),
             Some("player page failed to load (WebView2 error -2147012867)")
         );
+    }
+
+    #[test]
+    fn progress_messages_advance_playback_and_detect_stall() {
+        let mut tracker = PlaybackTracker::default();
+        let t0 = Instant::now();
+        let timeout = Duration::from_millis(1500);
+        tracker.on_page_message_at(
+            r#"{"type":"video-playing","currentTime":1.0,"paused":false}"#,
+            t0,
+        );
+        let status = tracker.status();
+        assert_eq!(status.last_progress_at(), Some(t0));
+        assert!(!status.stalled_for(t0 + Duration::from_millis(1499), timeout));
+        assert!(status.stalled_for(t0 + timeout, timeout));
+
+        let t1 = t0 + Duration::from_millis(500);
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":2.0,"paused":false}"#,
+            t1,
+        );
+        let status = tracker.status();
+        assert_eq!(status.last_progress_at(), Some(t1));
+        assert!(!status.stalled_for(t0 + Duration::from_millis(1999), timeout));
+        assert!(status.stalled_for(t0 + Duration::from_millis(2000), timeout));
+
+        // A repeated timestamp is not progress.
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":2.0,"paused":false}"#,
+            t0 + Duration::from_millis(900),
+        );
+        assert_eq!(tracker.status().last_progress_at(), Some(t1));
+    }
+
+    #[test]
+    fn loop_wrap_counts_as_progress() {
+        let mut tracker = PlaybackTracker::default();
+        let t0 = Instant::now();
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":14.9,"paused":false}"#,
+            t0,
+        );
+        let t1 = t0 + Duration::from_millis(1000);
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":0.001,"paused":false}"#,
+            t1,
+        );
+        assert_eq!(tracker.status().last_progress_at(), Some(t1));
+    }
+
+    #[test]
+    fn paused_and_error_states_do_not_count_as_healthy_progress() {
+        let mut tracker = PlaybackTracker::default();
+        let t0 = Instant::now();
+        let timeout = Duration::from_millis(1000);
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":1.0,"paused":false}"#,
+            t0,
+        );
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":2.0,"paused":true}"#,
+            t0 + Duration::from_millis(500),
+        );
+        assert_eq!(tracker.status().last_progress_at(), Some(t0));
+
+        let mut paused = PlaybackTracker::default();
+        paused.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":1.0,"paused":true}"#,
+            t0,
+        );
+        assert_eq!(paused.status().last_progress_at(), None);
+
+        tracker.on_page_message_at(
+            r#"{"type":"video-error","errorCode":3,"errorMessage":"decode failed","currentTime":3.0,"paused":false}"#,
+            t0 + Duration::from_millis(600),
+        );
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":4.0,"paused":false}"#,
+            t0 + Duration::from_millis(700),
+        );
+        let status = tracker.status();
+        assert!(status.error.is_some());
+        assert!(!status.stalled_for(t0 + timeout, timeout));
+        assert!(!status.stalled_for(t0 + Duration::from_millis(5000), timeout));
+    }
+
+    #[test]
+    fn reset_progress_restarts_grace_window() {
+        let mut tracker = PlaybackTracker::default();
+        let t0 = Instant::now();
+        let timeout = Duration::from_millis(1000);
+        tracker.on_page_message_at(
+            r#"{"type":"video-playing","currentTime":1.0,"paused":false}"#,
+            t0,
+        );
+        let reset_at = t0 + Duration::from_millis(900);
+        tracker.reset_progress(reset_at);
+        let status = tracker.status();
+        assert_eq!(status.last_progress_at(), Some(reset_at));
+        assert!(!status.stalled_for(t0 + Duration::from_millis(1899), timeout));
+        assert!(status.stalled_for(t0 + Duration::from_millis(1900), timeout));
+
+        // Same currentTime after reset counts as fresh progress.
+        let t1 = t0 + Duration::from_millis(1000);
+        tracker.on_page_message_at(
+            r#"{"type":"video-progress","currentTime":1.0,"paused":false}"#,
+            t1,
+        );
+        assert_eq!(tracker.status().last_progress_at(), Some(t1));
+
+        // Not playing yet means not stalled.
+        let mut idle = PlaybackTracker::default();
+        idle.reset_progress(t0);
+        assert!(!idle.status().stalled_for(t0 + timeout, timeout));
     }
 }

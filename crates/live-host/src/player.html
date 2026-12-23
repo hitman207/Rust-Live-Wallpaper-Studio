@@ -29,17 +29,50 @@
       var video = document.getElementById("v");
       var params = new URLSearchParams(location.search);
       var file = params.get("file");
-      if (file) {
-        video.src = "https://media.local/" + encodeURIComponent(file.replace(/^\/+/, ""));
-        var attempt = video.play();
-        if (attempt && typeof attempt.catch === "function") {
-          attempt.catch(function (error) {
+      var wantPlaying = true;
+      var retryTimer = null;
+
+      function clearRetry() {
+        if (retryTimer !== null) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+      }
+
+      function scheduleRetry() {
+        if (!wantPlaying || retryTimer !== null) return;
+        retryTimer = setTimeout(function () {
+          retryTimer = null;
+          attemptPlay();
+        }, 500);
+      }
+
+      function attemptPlay() {
+        if (!wantPlaying || !video.paused || video.error) return;
+        var result;
+        try {
+          result = video.play();
+        } catch (error) {
+          report("play-rejected", {
+            message: String(error),
+            name: error && error.name ? error.name : ""
+          });
+          scheduleRetry();
+          return;
+        }
+        if (result && typeof result.catch === "function") {
+          result.catch(function (error) {
             report("play-rejected", {
               message: String(error),
               name: error && error.name ? error.name : ""
             });
+            scheduleRetry();
           });
         }
+      }
+
+      function kickPlayback() {
+        if (wantPlaying && !video.error) scheduleRetry();
       }
 
       function report(type, extra) {
@@ -70,27 +103,44 @@
       }
 
       video.addEventListener("error", function () { report("video-error"); });
-      video.addEventListener("loadeddata", function () { report("video-ready"); });
-      video.addEventListener("playing", function () { report("video-playing"); });
-      video.addEventListener("stalled", function () { report("video-stalled"); });
+      video.addEventListener("loadeddata", function () {
+        clearRetry();
+        report("video-ready");
+      });
+      video.addEventListener("playing", function () {
+        clearRetry();
+        report("video-playing");
+      });
+      video.addEventListener("canplay", function () { clearRetry(); });
+      video.addEventListener("stalled", function () {
+        report("video-stalled");
+        kickPlayback();
+      });
+      video.addEventListener("pause", kickPlayback);
+      video.addEventListener("waiting", kickPlayback);
+      video.addEventListener("ended", kickPlayback);
       setTimeout(function () { report("video-state"); }, 1500);
+
+      if (file) {
+        video.src = "https://media.local/" + encodeURIComponent(file.replace(/^\/+/, ""));
+        attemptPlay();
+      }
 
       // Called by the host process when the desktop wallpaper is paused/resumed.
       window.__wsSetPaused = function (paused) {
+        wantPlaying = !paused;
         if (paused) {
+          clearRetry();
           video.pause();
         } else {
-          var result = video.play();
-          if (result && typeof result.catch === "function") {
-            result.catch(function (error) {
-              report("play-rejected", {
-                message: String(error),
-                name: error && error.name ? error.name : ""
-              });
-            });
-          }
+          attemptPlay();
         }
       };
+
+      setInterval(function () {
+        report("video-progress");
+        if (wantPlaying && video.paused && !video.error) attemptPlay();
+      }, 1000);
     })();
   </script>
 </body>
