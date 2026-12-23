@@ -33,6 +33,7 @@ def render(svg: Path, target: Path) -> Image.Image:
             "--headless",
             "--disable-gpu",
             "--hide-scrollbars",
+            "--default-background-color=00000000",
             f"--screenshot={target}",
             "--window-size=512,512",
             svg.resolve().as_uri(),
