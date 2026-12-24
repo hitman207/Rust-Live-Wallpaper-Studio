@@ -136,7 +136,16 @@ describe("resolveDownloadEvent", () => {
 });
 
 // Keep the union imports exercised so future DTO drift is caught by the type checker.
-const _origins: Origin[] = ["local", "wallhaven", "wikimedia"];
+const _origins: Origin[] = [
+  "local",
+  "wallhaven",
+  "wikimedia",
+  "danbooru",
+  "e621",
+  "yandere",
+  "gelbooru",
+  "rule34",
+];
 const _kinds: WallpaperKind[] = ["image", "live"];
 void _origins;
 void _kinds;

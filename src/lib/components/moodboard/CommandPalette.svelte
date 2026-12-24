@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MOODS, type Mood } from "../../mood";
+  import { isNsfwProvider, isNsfwProviderId } from "../../providers";
   import { store } from "../../store.svelte";
 
   let {
@@ -21,18 +22,13 @@
   const query = $derived(text.trim().toLowerCase());
   const rows = $derived<Row[]>([
     ...(query
-      ? ([
-          {
+      ? store.visibleProviders.map(
+          (provider): Row => ({
             kind: "provider",
-            providerId: "wallhaven",
-            label: `Search Wallhaven for “${text.trim()}”`,
-          },
-          {
-            kind: "provider",
-            providerId: "wikimedia",
-            label: `Search Wikimedia Commons for “${text.trim()}”`,
-          },
-        ] as Row[])
+            providerId: provider.id,
+            label: `Search ${provider.name}${isNsfwProvider(provider) ? " (18+)" : ""} for “${text.trim()}”`,
+          }),
+        )
       : []),
     ...MOODS.filter((mood) => !query || mood.label.toLowerCase().includes(query)).map(
       (mood): Row => ({ kind: "mood", mood, label: mood.label }),
@@ -71,8 +67,9 @@
       await store.runMood(row.mood);
       return;
     }
+    if (!store.settings.nsfwEnabled && isNsfwProviderId(row.providerId, store.providers)) return;
 
-    store.discover.providerId = row.providerId;
+    store.resetDiscover(row.providerId);
     store.discover.text = text.trim();
     store.discover.sort = "relevance";
     store.discover.minWidth = null;
@@ -101,7 +98,7 @@
 
       <div class="results">
         {#if rows.length === 0}
-          <p class="empty muted">No matching moods — press Enter to search both providers.</p>
+          <p class="empty muted">No matching moods — press Enter to search.</p>
         {:else}
           {#each rows as row, index}
             <button

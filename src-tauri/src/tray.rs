@@ -160,9 +160,93 @@ impl LiveTray {
     }
 }
 
+/// Hide and suspend the window's WebView2 controller while it sits in the tray
+/// so Chromium can release renderer/GPU memory; resume before showing it again.
+#[cfg(windows)]
+pub fn set_webview_suspended(app: &AppHandle, label: &str, suspend: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows::core::Interface;
+
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    let _ = window.with_webview(move |platform| unsafe {
+        let controller = platform.controller();
+        if suspend {
+            if let Err(error) = controller.SetIsVisible(false) {
+                eprintln!("Wallpaper Studio: hide webview: {error}");
+                return;
+            }
+            let Ok(core) = controller.CoreWebView2() else {
+                return;
+            };
+            set_memory_target(&core, true);
+            let Ok(core3) = core.cast::<ICoreWebView2_3>() else {
+                return;
+            };
+            let handler = TrySuspendCompletedHandler::create(Box::new(
+                move |result, is_successful| {
+                    if let Err(error) = result {
+                        eprintln!("Wallpaper Studio: suspend webview: {error}");
+                    } else if !is_successful {
+                        eprintln!("Wallpaper Studio: webview did not suspend");
+                    }
+                    Ok(())
+                },
+            ));
+            if let Err(error) = core3.TrySuspend(&handler) {
+                eprintln!("Wallpaper Studio: suspend webview: {error}");
+            }
+        } else {
+            if let Ok(core) = controller.CoreWebView2() {
+                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+                    if let Err(error) = core3.Resume() {
+                        eprintln!("Wallpaper Studio: resume webview: {error}");
+                    }
+                }
+                set_memory_target(&core, false);
+            }
+            if let Err(error) = controller.SetIsVisible(true) {
+                eprintln!("Wallpaper Studio: show webview: {error}");
+            }
+        }
+    });
+}
+
+/// LOW lets Chromium trim the page's working set while hidden; NORMAL restores
+/// it before the window is shown again so rendering stays smooth.
+#[cfg(windows)]
+fn set_memory_target(
+    webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    low: bool,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+
+    let Ok(webview19) = webview.cast::<ICoreWebView2_19>() else {
+        return;
+    };
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    if let Err(error) = unsafe { webview19.SetMemoryUsageTargetLevel(level) } {
+        eprintln!("Wallpaper Studio: set memory target low={low}: {error}");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_webview_suspended(_app: &AppHandle, _label: &str, _suspend: bool) {}
+
 /// Bring the main window back from the tray, restore and focus it.
 pub fn show_main_window(app: &AppHandle, label: &str) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(label) {
+        set_webview_suspended(app, label, false);
         window
             .show()
             .map_err(|error| format!("could not show main window: {error}"))?;

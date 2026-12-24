@@ -36,9 +36,16 @@ mod tests {
             appearance: Appearance::Moodboard,
             pause_on_fullscreen: false,
             pause_on_battery: true,
+            nsfw_enabled: true,
         };
         changed.save(&db).unwrap();
         assert_eq!(Settings::load(&db).unwrap(), changed);
+
+        let old = r#"{"appearance":"moodboard","pauseOnFullscreen":false,"pauseOnBattery":true}"#;
+        db.set_meta(KEY, old).unwrap();
+        let loaded = Settings::load(&db).unwrap();
+        assert!(!loaded.nsfw_enabled);
+        assert_eq!(loaded.appearance, Appearance::Moodboard);
 
         let bad = r#"{"appearance":"neon","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
         assert!(serde_json::from_str::<Settings>(bad).is_err());

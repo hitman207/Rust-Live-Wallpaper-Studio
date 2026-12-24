@@ -32,11 +32,7 @@
   const paused = $derived(live.phase.startsWith("paused"));
   const canPause = $derived(live.phase !== "idle" && live.phase !== "error" && live.phase !== "starting");
 
-  const active = $derived(
-    Object.values(store.downloads).filter(
-      (d) => d.state === "queued" || d.state === "downloading",
-    ),
-  );
+  const active = $derived(store.activeDownloads);
 
   const firstDownload = $derived(active[0]);
   const percent = $derived(

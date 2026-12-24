@@ -15,6 +15,7 @@
         "label": "main",
         "title": "Wallpaper Studio",
         "visible": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-gpu",
         "width": 1366,
         "height": 860,
         "minWidth": 1080,
@@ -22,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob: https://th.wallhaven.cc https://w.wallhaven.cc https://upload.wikimedia.org https://commons.wikimedia.org; media-src 'self' asset: http://asset.localhost https://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob: https://th.wallhaven.cc https://w.wallhaven.cc https://upload.wikimedia.org https://commons.wikimedia.org https://cdn.donmai.us https://static1.e621.net https://static.e621.net https://files.yande.re https://assets.yande.re https://img.gelbooru.com https://img1.gelbooru.com https://img2.gelbooru.com https://img3.gelbooru.com https://img4.gelbooru.com https://wimg.rule34.xxx https://himg.rule34.xxx https://us.rule34.xxx https://img.rule34.xxx https://rule34.xxx; media-src 'self' asset: http://asset.localhost https://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
       "assetProtocol": {
         "enable": true,
         "scope": [

@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, COREWEBVIEW2_COLOR,
-    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, COREWEBVIEW2_WEB_ERROR_STATUS,
+    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_WEB_ERROR_STATUS,
     ICoreWebView2, ICoreWebView2CompositionController,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Environment3,
-    ICoreWebView2EnvironmentOptions, ICoreWebView2Settings, ICoreWebView2_3,
+    ICoreWebView2EnvironmentOptions, ICoreWebView2Settings, ICoreWebView2_19, ICoreWebView2_3,
 };
 use webview2_com::{
     take_pwstr, CoTaskMemPWSTR, CoreWebView2EnvironmentOptions,
@@ -548,10 +549,27 @@ pub fn set_paused(player: &Player, paused: bool) {
             if let Err(error) = apply_paused_script(&webview, paused) {
                 eprintln!("wallpaper-live-host: apply paused={paused}: {error}");
             }
+            set_memory_usage_target(&webview, paused);
         }
         Err(error) => {
             eprintln!("wallpaper-live-host: get webview for paused={paused}: {error}");
         }
+    }
+}
+
+/// Let Chromium trim page memory while media is paused; restore normal level
+/// before resuming playback so frame pacing is unaffected.
+fn set_memory_usage_target(webview: &ICoreWebView2, paused: bool) {
+    let Ok(webview19) = webview.cast::<ICoreWebView2_19>() else {
+        return;
+    };
+    let level = if paused {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    if let Err(error) = unsafe { webview19.SetMemoryUsageTargetLevel(level) } {
+        eprintln!("wallpaper-live-host: set memory target paused={paused}: {error}");
     }
 }
 

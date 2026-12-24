@@ -1,14 +1,14 @@
 <script lang="ts">
   import { fileUrl, remoteKey } from "../../api";
   import { formatAspectRatio, formatResolution } from "../../format";
+  import { originLabel, providerLabel } from "../../providers";
   import { store } from "../../store.svelte";
-  import type { Wallpaper } from "../../types";
   import Badge from "./Badge.svelte";
 
   const remoteItem = $derived(store.previewOpen ? store.remotePreview : null);
   const libraryItem = $derived(
     store.previewOpen && !store.remotePreview
-      ? (store.items.find((item) => item.id === store.selectedId) ?? null)
+      ? (store.visibleItems.find((item) => item.id === store.selectedId) ?? null)
       : null,
   );
   const active = $derived(
@@ -45,7 +45,7 @@
 
   const remoteDownload = $derived(
     active?.kind === "remote"
-      ? store.downloads[remoteKey(active.remote.provider, active.remote.remoteId)]
+      ? store.visibleDownloads[remoteKey(active.remote.provider, active.remote.remoteId)]
       : undefined,
   );
   const downloaded = $derived(
@@ -72,6 +72,8 @@
   let videoFailed = $state(false);
   let posterFailed = $state(false);
   let closeButton = $state<HTMLButtonElement | null>(null);
+  let videoEl = $state<HTMLVideoElement | null>(null);
+  let visible = $state(!document.hidden);
 
   const remoteSrc = $derived.by(() => {
     if (active?.kind !== "remote" || imageStage === "failed") return null;
@@ -92,18 +94,6 @@
   const loadingLabel = $derived(
     active?.kind === "remote" && imageStage === "full" ? "Loading full image…" : "Loading image…",
   );
-
-  function providerLabel(provider: string): string {
-    if (provider === "wallhaven") return "Wallhaven";
-    if (provider === "wikimedia") return "Wikimedia Commons";
-    return provider;
-  }
-
-  function originLabel(origin: Wallpaper["origin"]): string {
-    if (origin === "wallhaven") return "Wallhaven";
-    if (origin === "wikimedia") return "Wikimedia Commons";
-    return "Local";
-  }
 
   function fallbackBackground(accent: string | null): string {
     return `linear-gradient(135deg, color-mix(in srgb, ${accent ?? "#5b6470"} 55%, #10131a), #10131a)`;
@@ -146,6 +136,19 @@
 
   $effect(() => {
     if (activeKey && closeButton) closeButton.focus();
+  });
+
+  $effect(() => {
+    const onChange = () => (visible = !document.hidden);
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  });
+
+  $effect(() => {
+    if (!videoEl) return;
+    void activeKey;
+    if (visible) void videoEl.play().catch(() => {});
+    else videoEl.pause();
   });
 </script>
 
@@ -213,6 +216,7 @@
           {#if !videoFailed}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
+              bind:this={videoEl}
               class="media"
               src={fileUrl(active.item.path)}
               poster={active.item.thumbPath ? fileUrl(active.item.thumbPath) : undefined}

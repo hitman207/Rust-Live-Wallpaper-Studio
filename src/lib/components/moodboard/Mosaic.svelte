@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fileUrl, remoteKey } from "../../api";
+  import { originLabel, providerLabel } from "../../providers";
   import { store } from "../../store.svelte";
   import type { DownloadEvent, DownloadState, RemoteWallpaper, Wallpaper } from "../../types";
   import Thumb from "../shared/Thumb.svelte";
@@ -43,7 +44,7 @@
     store.desktop.live.wallpaperId === id && store.desktop.mode === "live";
 
   const downloadOf = (item: RemoteWallpaper) =>
-    store.downloads[remoteKey(item.provider, item.remoteId)];
+    store.visibleDownloads[remoteKey(item.provider, item.remoteId)];
 
   const downloadedOf = (item: RemoteWallpaper) =>
     store.downloadedWallpaperFor(item.provider, item.remoteId);
@@ -106,9 +107,9 @@
           <span class="title">{item.title}</span>
           <span class="sub">
             {#if "id" in item}
-              {item.origin === "local" ? "Local" : item.origin === "wallhaven" ? "Wallhaven" : "Wikimedia"} · {item.format}
+              {originLabel(item.origin)} · {item.format}
             {:else}
-              {item.provider} · {item.format}
+              {providerLabel(item.provider)} · {item.format}
             {/if}
           </span>
         </div>

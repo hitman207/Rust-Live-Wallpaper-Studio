@@ -1186,6 +1186,7 @@ mod tests {
             appearance: crate::models::Appearance::Darkroom,
             pause_on_fullscreen: false,
             pause_on_battery: true,
+            nsfw_enabled: false,
         });
         assert!(launcher
             .commands()

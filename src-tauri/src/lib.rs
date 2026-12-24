@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod credentials;
 pub mod db;
 pub mod desktop_monitor;
 pub mod downloads;
@@ -18,11 +19,13 @@ pub mod tray;
 pub mod wallpaper_history;
 
 use crate::commands::{
-    apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper, download_remote,
-    get_app_info, get_desktop_state, get_library_counts, get_providers, get_settings, import_files,
-    list_library, next_wallpaper, open_external, open_library_folder, pause_live, pick_import_files,
+    apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper,
+    clear_provider_credentials, download_remote, get_app_info, get_credential_status,
+    get_desktop_state, get_library_counts, get_providers, get_settings, import_files, list_library,
+    next_wallpaper, open_external, open_library_folder, pause_live, pick_import_files,
     previous_wallpaper, remove_wallpaper, reveal_wallpaper, revert_wallpaper, search_remote,
-    set_favorite, set_live_wallpaper, set_static_wallpaper, stop_live, update_settings,
+    set_favorite, set_live_wallpaper, set_provider_credentials, set_static_wallpaper, stop_live,
+    update_settings,
 };
 use crate::db::Db;
 use crate::desktop_monitor::{LiveOps, WallpaperSource};
@@ -175,6 +178,9 @@ pub fn run() {
             get_settings,
             update_settings,
             get_providers,
+            get_credential_status,
+            set_provider_credentials,
+            clear_provider_credentials,
             search_remote,
             download_remote,
             pick_import_files,
@@ -203,6 +209,7 @@ pub fn run() {
                 // Closing the window never quits: the app keeps running in the
                 // tray and only the tray "Quit" item exits the process.
                 api.prevent_close();
+                tray::set_webview_suspended(window.app_handle(), "main", true);
                 let _ = window.hide();
             }
         })

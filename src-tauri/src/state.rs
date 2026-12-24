@@ -1,5 +1,6 @@
 //! Process-wide state shared by all Tauri commands.
 
+use crate::credentials::Credentials;
 use crate::db::Db;
 use crate::desktop_monitor::{DesktopMonitor, DesktopSnapshot};
 use crate::downloads::DownloadManager;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub library: Library,
     pub downloads: DownloadManager,
+    pub credentials: Credentials,
     pub providers: Vec<Box<dyn Provider>>,
     pub live: Arc<LiveManager>,
     pub monitor: Arc<DesktopMonitor>,
@@ -45,7 +47,8 @@ impl AppState {
             }),
         );
         let downloads = DownloadManager::new(paths.clone(), db.clone(), http.clone());
-        let providers = providers::registry(http.clone());
+        let credentials = Credentials::load();
+        let providers = providers::registry(http.clone(), credentials.clone());
 
         let live_app = app.clone();
         let live = Arc::new(LiveManager::new(move |status| {
@@ -71,6 +74,7 @@ impl AppState {
             http,
             library,
             downloads,
+            credentials,
             providers,
             live,
             monitor,

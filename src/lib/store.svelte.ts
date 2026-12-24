@@ -1,5 +1,7 @@
 import { api, events, remoteKey } from "./api";
+import { countsOf } from "./library";
 import { moodQuery, type Mood } from "./mood";
+import { isNsfwProviderId, isProviderVisible } from "./providers";
 import type {
   AppInfo,
   AspectFilter,
@@ -50,10 +52,10 @@ class AppStore {
     appearance: "darkroom",
     pauseOnFullscreen: true,
     pauseOnBattery: false,
+    nsfwEnabled: false,
   });
   route = $state<Route>({ view: "discover" });
   items = $state<Wallpaper[]>([]);
-  counts = $state<LibraryCounts>({ all: 0, local: 0, downloaded: 0, favorites: 0, live: 0 });
   desktop = $state<DesktopState>({
     mode: "none",
     staticWallpaperId: null,
@@ -84,6 +86,38 @@ class AppStore {
   confirm = $state<ConfirmState | null>(null);
   providers = $state<ProviderInfo[]>([]);
   initialized = $state(false);
+  discoverToken = 0;
+  settingsRequest = 0;
+
+  get visibleProviders(): ProviderInfo[] {
+    return this.providers.filter((provider) =>
+      isProviderVisible(provider, this.settings.nsfwEnabled),
+    );
+  }
+
+  get visibleItems(): Wallpaper[] {
+    if (this.settings.nsfwEnabled) return this.items;
+    return this.items.filter((item) => !isNsfwProviderId(item.origin, this.providers));
+  }
+
+  get counts(): LibraryCounts {
+    return countsOf(this.visibleItems);
+  }
+
+  get visibleDownloads(): Record<string, DownloadEvent> {
+    if (this.settings.nsfwEnabled) return this.downloads;
+    return Object.fromEntries(
+      Object.entries(this.downloads).filter(
+        ([, event]) => !isNsfwProviderId(event.provider, this.providers),
+      ),
+    );
+  }
+
+  get activeDownloads(): DownloadEvent[] {
+    return Object.values(this.visibleDownloads).filter(
+      (download) => download.state === "queued" || download.state === "downloading",
+    );
+  }
 
   toast(message: string, kind: Toast["kind"] = "info") {
     const id = toastId++;
@@ -94,8 +128,31 @@ class AppStore {
   }
 
   applySettingsLocal(settings: Settings) {
-    this.settings = settings;
-    document.documentElement.dataset.appearance = settings.appearance;
+    this.settings = { ...settings, nsfwEnabled: settings.nsfwEnabled ?? false };
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.appearance = this.settings.appearance;
+    }
+    this.enforceNsfwGate();
+  }
+
+  enforceNsfwGate() {
+    if (this.settings.nsfwEnabled) return;
+    let fallback = false;
+    if (isNsfwProviderId(this.discover.providerId, this.providers)) {
+      this.resetDiscover("wallhaven");
+      fallback = true;
+    }
+    const hiddenSelection =
+      this.selectedId !== null &&
+      !this.visibleItems.some((item) => item.id === this.selectedId);
+    const hiddenRemote =
+      this.remotePreview !== null &&
+      isNsfwProviderId(this.remotePreview.provider, this.providers);
+    if (hiddenSelection || hiddenRemote) this.clearSelection();
+    if (this.confirm && !this.visibleItems.some((item) => item.id === this.confirm!.id)) {
+      this.confirm = null;
+    }
+    if (fallback && this.initialized) void this.search(true);
   }
 
   async init() {
@@ -130,6 +187,7 @@ class AppStore {
       this.applySettingsLocal(await api.getSettings());
       this.appInfo = await api.getAppInfo();
       this.providers = await api.getProviders();
+      this.enforceNsfwGate();
       await this.refreshLibrary();
       await this.refreshDesktop();
       await this.initDiscover();
@@ -142,15 +200,6 @@ class AppStore {
   async refreshLibrary() {
     try {
       this.items = await api.listLibrary("all", null);
-      this.counts = await api.getLibraryCounts();
-    } catch (error) {
-      this.toast(String(error), "error");
-    }
-  }
-
-  async refreshCounts() {
-    try {
-      this.counts = await api.getLibraryCounts();
     } catch (error) {
       this.toast(String(error), "error");
     }
@@ -165,13 +214,18 @@ class AppStore {
   }
 
   async updateSettings(patch: Partial<Settings>) {
-    const previous = this.settings;
-    this.applySettingsLocal({ ...previous, ...patch });
+    const previous = { ...this.settings };
+    const request = ++this.settingsRequest;
+    const next = { ...previous, ...patch };
+    this.applySettingsLocal(next);
     try {
-      this.applySettingsLocal(await api.updateSettings(this.settings));
+      const saved = await api.updateSettings(next);
+      if (request === this.settingsRequest) this.applySettingsLocal(saved);
     } catch (error) {
-      this.applySettingsLocal(previous);
-      this.toast(String(error), "error");
+      if (request === this.settingsRequest) {
+        this.applySettingsLocal(previous);
+        this.toast(String(error), "error");
+      }
     }
   }
 
@@ -212,7 +266,6 @@ class AppStore {
     try {
       const updated = await api.setFavorite(id, favorite);
       Object.assign(item, updated);
-      await this.refreshCounts();
     } catch (error) {
       item.favorite = previous;
       this.toast(String(error), "error");
@@ -276,12 +329,15 @@ class AppStore {
   }
 
   selectLibraryItem(id: string) {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (item && !this.settings.nsfwEnabled && isNsfwProviderId(item.origin, this.providers)) return;
     this.selectedId = id;
     this.remotePreview = null;
     this.previewOpen = false;
   }
 
   selectRemote(item: RemoteWallpaper) {
+    if (!this.settings.nsfwEnabled && isNsfwProviderId(item.provider, this.providers)) return;
     this.remotePreview = item;
     this.selectedId = null;
     this.previewOpen = false;
@@ -301,20 +357,32 @@ class AppStore {
     this.previewOpen = false;
   }
 
+  resetDiscover(id: string) {
+    this.discoverToken++;
+    const d = this.discover;
+    d.providerId = id;
+    d.text = "";
+    d.results = [];
+    d.page = 1;
+    d.hasMore = false;
+    d.total = null;
+    d.loading = false;
+    d.loadingMore = false;
+    d.error = null;
+    d.searched = false;
+  }
+
   async setProvider(id: string) {
-    this.discover.providerId = id;
-    this.discover.results = [];
-    this.discover.error = null;
-    this.discover.searched = false;
-    this.discover.text = "";
-    this.discover.page = 1;
-    this.discover.hasMore = false;
-    this.discover.total = null;
+    if (!this.settings.nsfwEnabled && isNsfwProviderId(id, this.providers)) return;
+    this.resetDiscover(id);
     if (id === "wallhaven") await this.search(true);
   }
 
   async search(reset = true) {
     const d = this.discover;
+    const providerId = d.providerId;
+    if (!this.settings.nsfwEnabled && isNsfwProviderId(providerId, this.providers)) return;
+    const token = ++this.discoverToken;
     const nextPage = reset ? 1 : d.page + 1;
     if (reset) {
       d.page = 1;
@@ -331,7 +399,8 @@ class AppStore {
     if (reset) d.loading = true;
     else d.loadingMore = true;
     try {
-      const page = await api.searchRemote(d.providerId, query);
+      const page = await api.searchRemote(providerId, query);
+      if (token !== this.discoverToken) return;
       const known = new Set(d.results.map((item) => remoteKey(item.provider, item.remoteId)));
       d.results = reset
         ? page.items
@@ -341,10 +410,13 @@ class AppStore {
       d.total = page.total;
       d.searched = true;
     } catch (error) {
+      if (token !== this.discoverToken) return;
       d.error = String(error);
     } finally {
-      d.loading = false;
-      d.loadingMore = false;
+      if (token === this.discoverToken) {
+        d.loading = false;
+        d.loadingMore = false;
+      }
     }
   }
 
@@ -365,6 +437,7 @@ class AppStore {
   }
 
   async startDownload(item: RemoteWallpaper) {
+    if (!this.settings.nsfwEnabled && isNsfwProviderId(item.provider, this.providers)) return;
     const key = remoteKey(item.provider, item.remoteId);
     const state = this.downloads[key]?.state;
     if (state === "queued" || state === "downloading") return;
@@ -411,7 +484,7 @@ class AppStore {
   }
 
   downloadedWallpaperFor(provider: string, remoteId: string): Wallpaper | undefined {
-    return this.items.find((item) => item.origin === provider && item.sourceId === remoteId);
+    return this.visibleItems.find((item) => item.origin === provider && item.sourceId === remoteId);
   }
 
   async openExternal(url: string) {

@@ -1,18 +1,26 @@
 <script lang="ts">
   import { heroModel } from "../../mood";
+  import { originLabel } from "../../providers";
   import { store } from "../../store.svelte";
   import Badge from "../shared/Badge.svelte";
   import Thumb from "../shared/Thumb.svelte";
 
-  const model = $derived(heroModel(store.desktop, store.items));
+  const model = $derived(heroModel(store.desktop, store.visibleItems));
   const phase = $derived(store.desktop.live.phase);
   const paused = $derived(phase.startsWith("paused"));
 
   let video: HTMLVideoElement | undefined = $state();
+  let visible = $state(!document.hidden);
+
+  $effect(() => {
+    const onChange = () => (visible = !document.hidden);
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  });
 
   $effect(() => {
     if (!video || model.kind !== "live" || !model.videoSrc) return;
-    if (paused || phase !== "playing") video.pause();
+    if (!visible || paused || phase !== "playing") video.pause();
     else void video.play().catch(() => {});
   });
 
@@ -39,12 +47,7 @@
     }
     if (model.kind === "static") {
       const item = model.item;
-      const origin =
-        item.origin === "local"
-          ? "Local"
-          : item.origin === "wallhaven"
-            ? "Wallhaven"
-            : "Wikimedia Commons";
+      const origin = originLabel(item.origin);
       return `${item.width ?? "—"}×${item.height ?? "—"} · ${origin}`;
     }
     return "Choose something from your library or explore the collections below.";

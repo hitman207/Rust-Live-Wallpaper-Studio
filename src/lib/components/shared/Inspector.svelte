@@ -7,19 +7,20 @@
     formatDuration,
     formatResolution,
   } from "../../format";
+  import { originLabel, providerLabel } from "../../providers";
   import Badge from "./Badge.svelte";
 
   let { variant }: { variant: "library" | "remote" } = $props();
 
   const libraryItem = $derived(
-    store.items.find((item) => item.id === store.selectedId) ?? null,
+    store.visibleItems.find((item) => item.id === store.selectedId) ?? null,
   );
   const remoteItem = $derived(store.remotePreview);
   const downloaded = $derived(
     remoteItem ? store.downloadedWallpaperFor(remoteItem.provider, remoteItem.remoteId) : null,
   );
   const download = $derived(
-    remoteItem ? store.downloads[remoteKey(remoteItem.provider, remoteItem.remoteId)] : null,
+    remoteItem ? store.visibleDownloads[remoteKey(remoteItem.provider, remoteItem.remoteId)] : null,
   );
   const playingThis = $derived(
     libraryItem?.kind === "live" && store.desktop.live.wallpaperId === libraryItem.id,
@@ -38,7 +39,7 @@
       <div class="badges">
         {#if libraryItem.kind === "live"}<Badge tone="live">Live</Badge>{/if}
         <Badge>{libraryItem.format}</Badge>
-        {#if libraryItem.origin !== "local"}<Badge tone="accent">{libraryItem.origin}</Badge>{/if}
+        {#if libraryItem.origin !== "local"}<Badge tone="accent">{originLabel(libraryItem.origin)}</Badge>{/if}
       </div>
     </header>
     <button class="btn preview-btn" title="Full preview" onclick={() => store.openPreview()}>
@@ -112,7 +113,7 @@
       <div class="eyebrow">Remote wallpaper</div>
       <h2>{remoteItem.title}</h2>
       <div class="badges">
-        <Badge tone="accent">{remoteItem.provider}</Badge>
+        <Badge tone="accent">{providerLabel(remoteItem.provider)}</Badge>
         <Badge>{remoteItem.format}</Badge>
         {#if remoteItem.width && remoteItem.height}
           <Badge>{formatResolution(remoteItem.width, remoteItem.height)}</Badge>
@@ -133,7 +134,7 @@
       <dt>Format</dt>
       <dd>{remoteItem.format ? remoteItem.format.toUpperCase() : "—"}</dd>
       <dt>Provider</dt>
-      <dd class="cap">{remoteItem.provider}</dd>
+      <dd class="cap">{providerLabel(remoteItem.provider)}</dd>
       <dt>Wallpaper ID</dt>
       <dd>{remoteItem.remoteId || "—"}</dd>
     </dl>

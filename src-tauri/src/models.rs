@@ -20,6 +20,11 @@ pub enum Origin {
     Local,
     Wallhaven,
     Wikimedia,
+    Danbooru,
+    E621,
+    Yandere,
+    Gelbooru,
+    Rule34,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -205,6 +210,9 @@ pub struct Settings {
     pub appearance: Appearance,
     pub pause_on_fullscreen: bool,
     pub pause_on_battery: bool,
+    /// Missing in older persisted settings files; defaults to false.
+    #[serde(default)]
+    pub nsfw_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -244,6 +252,7 @@ impl Default for Settings {
             appearance: Appearance::Darkroom,
             pause_on_fullscreen: true,
             pause_on_battery: false,
+            nsfw_enabled: false,
         }
     }
 }
@@ -286,6 +295,11 @@ impl fmt::Display for Origin {
             Origin::Local => "local",
             Origin::Wallhaven => "wallhaven",
             Origin::Wikimedia => "wikimedia",
+            Origin::Danbooru => "danbooru",
+            Origin::E621 => "e621",
+            Origin::Yandere => "yandere",
+            Origin::Gelbooru => "gelbooru",
+            Origin::Rule34 => "rule34",
         };
         f.write_str(text)
     }
@@ -299,6 +313,11 @@ impl FromStr for Origin {
             "local" => Ok(Origin::Local),
             "wallhaven" => Ok(Origin::Wallhaven),
             "wikimedia" => Ok(Origin::Wikimedia),
+            "danbooru" => Ok(Origin::Danbooru),
+            "e621" => Ok(Origin::E621),
+            "yandere" => Ok(Origin::Yandere),
+            "gelbooru" => Ok(Origin::Gelbooru),
+            "rule34" => Ok(Origin::Rule34),
             other => Err(format!("unknown wallpaper origin: {other}")),
         }
     }
@@ -336,6 +355,7 @@ mod tests {
             appearance: Appearance::Darkroom,
             pause_on_fullscreen: true,
             pause_on_battery: false,
+            nsfw_enabled: false,
         });
         assert_eq!(LiveStatus::default(), LiveStatus {
             phase: LivePhase::Idle,
@@ -349,6 +369,22 @@ mod tests {
     fn enum_wire_formats_match_contract() {
         assert_eq!(serde_json::to_string(&WallpaperKind::Image).unwrap(), "\"image\"");
         assert_eq!(serde_json::to_string(&Origin::Wikimedia).unwrap(), "\"wikimedia\"");
+        for origin in [
+            Origin::Gelbooru,
+            Origin::Rule34,
+            Origin::Wallhaven,
+            Origin::Danbooru,
+            Origin::E621,
+            Origin::Yandere,
+            Origin::Local,
+        ] {
+            let wire = serde_json::to_string(&origin).unwrap();
+            let text = wire.trim_matches('"');
+            assert_eq!(text.parse::<Origin>().unwrap(), origin);
+            assert_eq!(origin.to_string(), text);
+        }
+        assert_eq!(serde_json::to_string(&Origin::Gelbooru).unwrap(), "\"gelbooru\"");
+        assert_eq!(serde_json::to_string(&Origin::Rule34).unwrap(), "\"rule34\"");
         assert_eq!(serde_json::to_string(&AspectFilter::Ratio16x9).unwrap(), "\"16x9\"");
         assert_eq!(serde_json::to_string(&AspectFilter::Ratio21x9).unwrap(), "\"21x9\"");
         assert_eq!(serde_json::to_string(&LivePhase::PausedFullscreen).unwrap(), "\"paused_fullscreen\"");
@@ -359,5 +395,25 @@ mod tests {
     fn settings_reject_unknown_appearance() {
         let bad = r#"{"appearance":"neon","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
         assert!(serde_json::from_str::<Settings>(bad).is_err());
+    }
+
+    #[test]
+    fn settings_default_nsfw_enabled_false_and_old_json_is_missing_field_safe() {
+        assert!(!Settings::default().nsfw_enabled);
+        let old = r#"{"appearance":"darkroom","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
+        let parsed: Settings = serde_json::from_str(old).unwrap();
+        assert!(!parsed.nsfw_enabled);
+        assert_eq!(parsed, Settings::default());
+    }
+
+    #[test]
+    fn settings_nsfw_enabled_camel_case_roundtrip() {
+        let settings = Settings {
+            nsfw_enabled: true,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"nsfwEnabled\":true"));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
     }
 }

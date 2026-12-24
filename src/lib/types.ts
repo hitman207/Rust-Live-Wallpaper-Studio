@@ -1,5 +1,13 @@
 export type WallpaperKind = "image" | "live";
-export type Origin = "local" | "wallhaven" | "wikimedia";
+export type Origin =
+  | "local"
+  | "wallhaven"
+  | "wikimedia"
+  | "danbooru"
+  | "e621"
+  | "yandere"
+  | "gelbooru"
+  | "rule34";
 export type Appearance = "darkroom" | "moodboard";
 export type LibraryFilter = "all" | "local" | "downloaded" | "favorites" | "live";
 export type AspectFilter = "any" | "16x9" | "16x10" | "21x9";
@@ -82,6 +90,11 @@ export interface ProviderInfo {
   filters: string[];
 }
 
+export interface CredentialStatus {
+  provider: string;
+  configured: boolean;
+}
+
 export interface ImportSkip {
   path: string;
   reason: string;
@@ -116,6 +129,7 @@ export interface Settings {
   appearance: Appearance;
   pauseOnFullscreen: boolean;
   pauseOnBattery: boolean;
+  nsfwEnabled: boolean;
 }
 
 export interface LiveStatus {

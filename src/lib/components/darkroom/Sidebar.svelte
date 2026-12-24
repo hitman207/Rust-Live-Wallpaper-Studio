@@ -1,5 +1,6 @@
 <script lang="ts">
   import { store } from "../../store.svelte";
+  import { providerHint } from "../../providers";
   import brandLogo from "../../../../assets/logo-options/logo-1-minimal.svg?raw";
 
   const view = $derived(store.route.view);
@@ -15,7 +16,7 @@
     }
     if (store.desktop.mode === "static") {
       return (
-        store.items.find((item) => item.id === store.desktop.staticWallpaperId)?.title ??
+        store.visibleItems.find((item) => item.id === store.desktop.staticWallpaperId)?.title ??
         "Static wallpaper"
       );
     }
@@ -88,13 +89,13 @@
   {#if view === "discover"}
     <div class="sources">
       <div class="section-label">SOURCES</div>
-      {#each store.providers as provider (provider.id)}
+      {#each store.visibleProviders as provider (provider.id)}
         <button
           class={{ source: true, active: store.discover.providerId === provider.id }}
           onclick={() => void store.setProvider(provider.id)}
         >
           <span class="source-name">{provider.name}</span>
-          <span class="source-hint">{provider.id === "wallhaven" ? "SFW" : "CC"}</span>
+          <span class="source-hint">{providerHint(provider)}</span>
         </button>
       {/each}
     </div>

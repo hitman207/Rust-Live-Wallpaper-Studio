@@ -1,5 +1,6 @@
 //! Wallhaven static search provider (SFW only).
 
+use crate::credentials::Credentials;
 use crate::models::{ProviderInfo, SearchPage, SearchQuery};
 use crate::providers::{SearchFuture, USER_AGENT};
 
@@ -10,11 +11,12 @@ pub const DEFAULT_BASE_URL: &str = "https://wallhaven.cc/api/v1";
 pub struct WallhavenProvider {
     client: reqwest::Client,
     base_url: String,
+    credentials: Credentials,
 }
 
 impl WallhavenProvider {
-    pub fn new(client: reqwest::Client) -> Self {
-        Self::with_client_and_base_url(client, DEFAULT_BASE_URL)
+    pub fn new(client: reqwest::Client, credentials: Credentials) -> Self {
+        Self::with_client_and_base_url_and_credentials(client, DEFAULT_BASE_URL, credentials)
     }
 
     /// Test constructor: allows a local `wiremock` server and plain HTTP.
@@ -30,10 +32,25 @@ impl WallhavenProvider {
 
     /// Constructor with an explicit client (used for timeout/error tests and production).
     pub fn with_client_and_base_url(client: reqwest::Client, base_url: impl Into<String>) -> Self {
+        Self::with_client_and_base_url_and_credentials(client, base_url, Credentials::in_memory())
+    }
+
+    fn with_client_and_base_url_and_credentials(
+        client: reqwest::Client,
+        base_url: impl Into<String>,
+        credentials: Credentials,
+    ) -> Self {
         Self {
             client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
+            credentials,
         }
+    }
+
+    /// Attach a credential store (tests use an in-memory one).
+    pub fn with_credentials(mut self, credentials: Credentials) -> Self {
+        self.credentials = credentials;
+        self
     }
 }
 
@@ -84,14 +101,22 @@ impl WallhavenProvider {
             params.push(("ratios".into(), ratio.to_string()));
         }
 
-        let response = self
+        let mut request = self
             .client
             .get(format!("{}/search", self.base_url))
-            .query(&params)
+            .query(&params);
+        if let Some(credential) = self.credentials.get("wallhaven") {
+            request = request.header("X-API-Key", credential.secret);
+        }
+        let response = request
             .send()
             .await
             .map_err(|e| format!("Could not reach Wallhaven: {e}"))?;
-        if response.status().as_u16() == 429 {
+        let status = response.status().as_u16();
+        if matches!(status, 401 | 403) {
+            return Err("Wallhaven rejected the API key. Check it in Settings.".to_string());
+        }
+        if status == 429 {
             return Err("Wallhaven is rate-limiting requests. Wait a minute and try again.".to_string());
         }
         if !response.status().is_success() {
@@ -173,7 +198,7 @@ mod tests {
     use crate::providers::Provider;
     use serde_json::{Value, json};
     use std::time::Duration;
-    use wiremock::matchers::{method, path, query_param, query_param_is_missing};
+    use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/wallhaven_search.json");
@@ -393,6 +418,70 @@ mod tests {
             let provider = WallhavenProvider::with_base_url(server.uri());
             let page = provider.search(&query("nature")).await.expect("search should succeed");
             assert_eq!(page.items.len(), 1, "field {field} should be dropped");
+        }
+    }
+
+    #[tokio::test]
+    async fn configured_key_is_sent_as_header_not_query_param() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(header("x-api-key", "wh-secret-key"))
+            .and(query_param_is_missing("apikey"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(FIXTURE))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let credentials = Credentials::in_memory();
+        credentials.set("wallhaven", "", "wh-secret-key").unwrap();
+        let provider =
+            WallhavenProvider::with_base_url(server.uri()).with_credentials(credentials);
+        provider.search(&query("nature")).await.expect("search should succeed");
+        server.verify().await;
+
+        let requests = server.received_requests().await.expect("requests");
+        assert_eq!(requests.len(), 1);
+        let request_query = requests[0].url.query().unwrap_or("");
+        assert!(!request_query.contains("wh-secret-key"), "key leaked into URL");
+        assert!(!request_query.contains("apikey") && !request_query.contains("api_key"));
+    }
+
+    #[tokio::test]
+    async fn unconfigured_request_has_no_api_key_header() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(FIXTURE))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let provider = WallhavenProvider::with_base_url(server.uri());
+        provider.search(&query("nature")).await.expect("search should succeed");
+        server.verify().await;
+
+        let requests = server.received_requests().await.expect("requests");
+        assert!(requests[0].headers.get("x-api-key").is_none());
+        let request_query = requests[0].url.query().unwrap_or("");
+        assert!(!request_query.contains("apikey") && !request_query.contains("api_key"));
+    }
+
+    #[tokio::test]
+    async fn rejected_key_maps_to_friendly_error_without_echoing_it() {
+        for status in [401u16, 403] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/search"))
+                .respond_with(ResponseTemplate::new(status))
+                .mount(&server)
+                .await;
+            let credentials = Credentials::in_memory();
+            credentials.set("wallhaven", "", "wh-secret-key").unwrap();
+            let provider =
+                WallhavenProvider::with_base_url(server.uri()).with_credentials(credentials);
+            let err = provider.search(&query("nature")).await.unwrap_err();
+            assert_eq!(err, "Wallhaven rejected the API key. Check it in Settings.");
+            assert!(!err.contains("wh-secret-key"));
         }
     }
 }

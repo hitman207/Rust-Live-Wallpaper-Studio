@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { store } from "../../store.svelte";
+  import { providerSearchPlaceholder } from "../../providers";
 
   let discoverInput = $state<HTMLInputElement | null>(null);
   let libraryInput = $state<HTMLInputElement | null>(null);
@@ -10,15 +11,9 @@
     view === "library" ? "Library" : view === "favorites" ? "Favorites" : view === "live" ? "Live" : "Settings",
   );
   const placeholder = $derived(
-    store.discover.providerId === "wikimedia"
-      ? "Search Wikimedia Commons…"
-      : "Search Wallhaven (SFW only)…",
+    providerSearchPlaceholder(store.discover.providerId, store.providers),
   );
-  const activeDownloads = $derived(
-    Object.values(store.downloads).filter(
-      (d) => d.state === "queued" || d.state === "downloading",
-    ).length,
-  );
+  const activeDownloads = $derived(store.activeDownloads.length);
 
   function focusSearch() {
     if (store.route.view === "discover") discoverInput?.focus();

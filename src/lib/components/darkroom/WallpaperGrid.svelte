@@ -3,6 +3,7 @@
   import { fileUrl, remoteKey } from "../../api";
   import { formatBytes } from "../../format";
   import { filterItems } from "../../library";
+  import { isNsfwProviderId, originLabel, providerLabel } from "../../providers";
   import { previewPaths } from "../../preview";
   import Thumb from "../shared/Thumb.svelte";
   import Badge from "../shared/Badge.svelte";
@@ -10,7 +11,6 @@
   import type {
     DownloadEvent,
     LibraryFilter,
-    Origin,
     RemoteWallpaper,
     Wallpaper,
   } from "../../types";
@@ -21,7 +21,7 @@
   const activeFilter = $derived<LibraryFilter>(
     view === "library" ? store.libraryFilter : view === "favorites" ? "favorites" : "live",
   );
-  const list = $derived(filterItems(store.items, activeFilter, store.librarySearch));
+  const list = $derived(filterItems(store.visibleItems, activeFilter, store.librarySearch));
 
   const tabs: { id: LibraryFilter; label: string }[] = [
     { id: "all", label: "All" },
@@ -33,13 +33,19 @@
 
   let busyId = $state<string | null>(null);
 
+  const activeNsfw = $derived(
+    isNsfwProviderId(store.discover.providerId, store.providers),
+  );
+
   const discoverHeading = $derived.by(() => {
     const d = store.discover;
     if (d.searched && d.text.trim()) {
       const total = d.total === null ? "" : ` · ${d.total} total`;
       return `${d.results.length} results for “${d.text.trim()}”${total}`;
     }
-    return d.providerId === "wallhaven" ? "Popular on Wallhaven — SFW only" : "";
+    if (d.providerId === "wallhaven") return "Popular on Wallhaven — SFW only";
+    if (activeNsfw) return `Search ${providerLabel(d.providerId)} — 18+ only`;
+    return "";
   });
 
   const countFor = (filter: LibraryFilter) => store.counts[filter];
@@ -58,9 +64,6 @@
       ? `${item.width}×${item.height}`
       : `${item.format.toUpperCase()} · ${formatBytes(item.fileSize)}`;
 
-  const originLabel = (origin: Origin) =>
-    origin === "wallhaven" ? "Wallhaven" : origin === "wikimedia" ? "Wikimedia" : "Local";
-
   const liveActive = (item: Wallpaper) =>
     store.desktop.live.wallpaperId === item.id &&
     store.desktop.live.phase !== "idle" &&
@@ -70,7 +73,7 @@
     store.remotePreview?.provider === item.provider &&
     store.remotePreview?.remoteId === item.remoteId;
 
-  const downloadOf = (item: RemoteWallpaper) => store.downloads[remoteKey(item.provider, item.remoteId)];
+  const downloadOf = (item: RemoteWallpaper) => store.visibleDownloads[remoteKey(item.provider, item.remoteId)];
   const downloadedOf = (item: RemoteWallpaper) =>
     store.downloadedWallpaperFor(item.provider, item.remoteId);
 
@@ -219,7 +222,7 @@
     </div>
     <div class="caption">
       <div class="title">{item.title}</div>
-      <div class="subtitle">{item.author ?? item.provider}</div>
+      <div class="subtitle">{item.author ?? providerLabel(item.provider)}</div>
     </div>
   </article>
 {/snippet}
@@ -247,6 +250,10 @@
       {#if store.discover.providerId === "wikimedia" && store.discover.text.trim() === ""}
         <div class="panel">
           Search Wikimedia Commons — type a subject like “alpine lake” or “art nouveau poster”.
+        </div>
+      {:else if activeNsfw && !store.discover.searched && store.discover.text.trim() === ""}
+        <div class="panel">
+          Search {providerLabel(store.discover.providerId)} — 18+ sources. Add API keys in Settings if the source requires them.
         </div>
       {:else if store.discover.loading && store.discover.results.length === 0}
         <div class="grid">
@@ -293,7 +300,7 @@
       </div>
     {/if}
 
-    {#if view === "library" && store.items.length === 0}
+    {#if view === "library" && store.visibleItems.length === 0}
       <div class="empty">
         <h2>Your library is empty</h2>
         <button class="btn primary" onclick={() => void store.importViaPicker()}>Import wallpapers</button>

@@ -48,6 +48,52 @@ pub fn get_providers(state: State<'_, AppState>) -> Result<Vec<ProviderInfo>, St
 }
 
 #[tauri::command]
+pub fn get_credential_status(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::credentials::CredentialStatus>, String> {
+    Ok(state.credentials.statuses())
+}
+
+#[tauri::command]
+pub fn set_provider_credentials(
+    state: State<'_, AppState>,
+    provider: String,
+    identifier: String,
+    secret: String,
+) -> Result<(), String> {
+    state.credentials.set(&provider, &identifier, &secret)
+}
+
+#[tauri::command]
+pub fn clear_provider_credentials(
+    state: State<'_, AppState>,
+    provider: String,
+) -> Result<(), String> {
+    state.credentials.clear(&provider)
+}
+
+/// Defense in depth: NSFW providers are listed for the UI to filter, but the
+/// backend refuses to search or download from them unless the live setting allows it.
+fn check_provider_allowed(info: &ProviderInfo, nsfw_enabled: bool) -> Result<(), String> {
+    if !nsfw_enabled && info.filters.iter().any(|filter| filter == "nsfw") {
+        return Err("NSFW sources are disabled. Enable them in Settings (18+ only).".to_string());
+    }
+    Ok(())
+}
+
+/// Gate a download by the item's provider id using the same rule as search.
+fn check_download_allowed(
+    providers: &[Box<dyn crate::providers::Provider>],
+    provider_id: &str,
+    nsfw_enabled: bool,
+) -> Result<(), String> {
+    if let Some(provider) = providers.iter().find(|p| p.info().id == provider_id) {
+        check_provider_allowed(&provider.info(), nsfw_enabled)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn search_remote(
     state: State<'_, AppState>,
     provider: String,
@@ -58,6 +104,8 @@ pub async fn search_remote(
         .iter()
         .find(|candidate| candidate.info().id == provider)
         .ok_or_else(|| "Unknown provider".to_string())?;
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    check_provider_allowed(&provider.info(), nsfw_enabled)?;
     let mut query = query;
     if query.page == 0 {
         query.page = 1;
@@ -71,6 +119,8 @@ pub async fn download_remote(
     state: State<'_, AppState>,
     item: RemoteWallpaper,
 ) -> Result<Wallpaper, String> {
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    check_download_allowed(&state.providers, &item.provider, nsfw_enabled)?;
     let emit_app = app.clone();
     let changed_app = app.clone();
     state
@@ -396,7 +446,37 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::next_id;
+    use super::{check_download_allowed, check_provider_allowed, next_id};
+    use crate::models::{ProviderInfo, SearchPage, SearchQuery};
+    use crate::providers::{Provider, SearchFuture};
+
+    fn info(filters: &[&str]) -> ProviderInfo {
+        ProviderInfo {
+            id: "test".into(),
+            name: "Test".into(),
+            static_only: true,
+            filters: filters.iter().map(|filter| filter.to_string()).collect(),
+        }
+    }
+
+    struct StubProvider(ProviderInfo);
+
+    impl Provider for StubProvider {
+        fn info(&self) -> ProviderInfo {
+            self.0.clone()
+        }
+
+        fn search<'a>(&'a self, _query: &'a SearchQuery) -> SearchFuture<'a> {
+            Box::pin(async { Ok(SearchPage { items: Vec::new(), page: 1, has_more: false, total: None }) })
+        }
+    }
+
+    fn providers() -> Vec<Box<dyn Provider>> {
+        vec![
+            Box::new(StubProvider(info(&["minWidth"]))),
+            Box::new(StubProvider(ProviderInfo { id: "nsfw-test".into(), ..info(&["minWidth", "nsfw"]) })),
+        ]
+    }
 
     fn ids() -> Vec<String> {
         ["a", "b", "c"].iter().map(|id| id.to_string()).collect()
@@ -419,5 +499,31 @@ mod tests {
     #[test]
     fn next_id_is_none_without_static_items() {
         assert_eq!(next_id(&[], None), None);
+    }
+
+    #[test]
+    fn nsfw_provider_requires_live_setting() {
+        let sfw = info(&["minWidth"]);
+        let nsfw = info(&["minWidth", "nsfw"]);
+        assert!(check_provider_allowed(&sfw, false).is_ok());
+        assert!(check_provider_allowed(&sfw, true).is_ok());
+        assert!(check_provider_allowed(&nsfw, true).is_ok());
+        assert_eq!(
+            check_provider_allowed(&nsfw, false).unwrap_err(),
+            "NSFW sources are disabled. Enable them in Settings (18+ only)."
+        );
+    }
+
+    #[test]
+    fn download_gate_blocks_nsfw_provider_when_disabled() {
+        let providers = providers();
+        let err = check_download_allowed(&providers, "nsfw-test", false).unwrap_err();
+        assert_eq!(
+            err,
+            "NSFW sources are disabled. Enable them in Settings (18+ only)."
+        );
+        assert!(check_download_allowed(&providers, "nsfw-test", true).is_ok());
+        assert!(check_download_allowed(&providers, "test", false).is_ok());
+        assert!(check_download_allowed(&providers, "unknown", false).is_ok());
     }
 }

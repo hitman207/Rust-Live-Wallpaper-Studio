@@ -1,5 +1,6 @@
 <script lang="ts">
   import { filterItems } from "../../library";
+  import { isNsfwProviderId, providerLabel } from "../../providers";
   import { store } from "../../store.svelte";
   import type { LibraryFilter } from "../../types";
   import Inspector from "../shared/Inspector.svelte";
@@ -17,12 +18,8 @@
   const activeFilter = $derived<LibraryFilter>(
     view === "favorites" ? "favorites" : view === "live" ? "live" : store.libraryFilter,
   );
-  const libraryList = $derived(filterItems(store.items, activeFilter, store.librarySearch));
-  const activeDownloads = $derived(
-    Object.values(store.downloads).filter(
-      (download) => download.state === "queued" || download.state === "downloading",
-    ),
-  );
+  const libraryList = $derived(filterItems(store.visibleItems, activeFilter, store.librarySearch));
+  const activeDownloads = $derived(store.activeDownloads);
 
   const phase = $derived(store.desktop.live.phase);
   const paused = $derived(phase.startsWith("paused"));
@@ -62,7 +59,7 @@
         hint: "MP4, WebM, or GIF · plays behind your desktop icons",
         cta: "Import video…",
       };
-    if (store.items.length === 0)
+    if (store.visibleItems.length === 0)
       return {
         title: "Your library is empty",
         hint: "or drop files anywhere in this window",
@@ -127,6 +124,10 @@
 
       {#if store.discover.providerId === "wikimedia" && !store.discover.text.trim()}
         <div class="notice">Search Wikimedia Commons — press Ctrl K and type a subject.</div>
+      {:else if isNsfwProviderId(store.discover.providerId, store.providers) && !store.discover.text.trim()}
+        <div class="notice">
+          Search {providerLabel(store.discover.providerId)} — 18+ only sources.
+        </div>
       {:else}
         <Mosaic
           mode="remote"

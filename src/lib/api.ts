@@ -2,6 +2,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  CredentialStatus,
   DesktopState,
   DownloadEvent,
   ImportReport,
@@ -40,6 +41,11 @@ export const api = {
   getDesktopState: () => invoke<DesktopState>("get_desktop_state"),
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (settings: Settings) => invoke<Settings>("update_settings", { settings }),
+  getCredentialStatus: () => invoke<CredentialStatus[]>("get_credential_status"),
+  setProviderCredentials: (provider: string, identifier: string, secret: string) =>
+    invoke<void>("set_provider_credentials", { provider, identifier, secret }),
+  clearProviderCredentials: (provider: string) =>
+    invoke<void>("clear_provider_credentials", { provider }),
 };
 
 export const events = {

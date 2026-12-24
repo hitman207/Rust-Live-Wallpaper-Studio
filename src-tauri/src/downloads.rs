@@ -50,6 +50,11 @@ fn validate(item: &RemoteWallpaper, hosts: &AllowedHosts) -> Result<Origin, Stri
     let origin = match item.provider.as_str() {
         "wallhaven" => Origin::Wallhaven,
         "wikimedia" => Origin::Wikimedia,
+        "danbooru" => Origin::Danbooru,
+        "e621" => Origin::E621,
+        "yandere" => Origin::Yandere,
+        "gelbooru" => Origin::Gelbooru,
+        "rule34" => Origin::Rule34,
         other => return Err(format!("Unknown provider: {other}")),
     };
     if origin == Origin::Wikimedia
@@ -721,10 +726,57 @@ mod tests {
         bad_thumb.thumb_url = "https://evil.example/t.jpg".into();
         assert!(validate(&bad_thumb, &AllowedHosts::Providers).is_err());
 
+        let mut api_cdn = sample_item();
+        api_cdn.provider = "rule34".into();
+        api_cdn.full_url = "https://api-cdn.rule34.xxx/images/1.jpg".into();
+        api_cdn.thumb_url = "https://wimg.rule34.xxx/thumbnails/1.jpg".into();
+        assert!(validate(&api_cdn, &AllowedHosts::Providers).is_err());
+
         let mut wiki = remote_for_wiki();
         assert_eq!(validate(&wiki, &AllowedHosts::Providers).unwrap(), Origin::Wikimedia);
         wiki.author = None;
         assert!(validate(&wiki, &AllowedHosts::Providers).is_err());
+
+        for (provider, origin, full_url, thumb_url) in [
+            (
+                "danbooru",
+                Origin::Danbooru,
+                "https://cdn.donmai.us/original/ab/cd/abcd.jpg",
+                "https://cdn.donmai.us/preview/ab/cd/abcd.jpg",
+            ),
+            (
+                "e621",
+                Origin::E621,
+                "https://static1.e621.net/data/ab/cd/1.jpg",
+                "https://static.e621.net/data/preview/ab/cd/1.jpg",
+            ),
+            (
+                "yandere",
+                Origin::Yandere,
+                "https://files.yande.re/image/1.jpg",
+                "https://assets.yande.re/data/preview/1.jpg",
+            ),
+            (
+                "gelbooru",
+                Origin::Gelbooru,
+                "https://img.gelbooru.com/images/ab/cd/abcd.jpg",
+                "https://img3.gelbooru.com/thumbnails/ab/cd/abcd.jpg",
+            ),
+            (
+                "rule34",
+                Origin::Rule34,
+                "https://wimg.rule34.xxx/images/123/abcd.jpg",
+                "https://himg.rule34.xxx/thumbnails/123/abcd.jpg",
+            ),
+        ] {
+            let mut nsfw = sample_item();
+            nsfw.provider = provider.into();
+            nsfw.full_url = full_url.into();
+            nsfw.thumb_url = thumb_url.into();
+            assert_eq!(validate(&nsfw, &AllowedHosts::Providers).unwrap(), origin);
+            nsfw.full_url = "https://evil.example/x.jpg".into();
+            assert!(validate(&nsfw, &AllowedHosts::Providers).is_err());
+        }
     }
 
     fn remote_for_wiki() -> RemoteWallpaper {
