@@ -1187,6 +1187,8 @@ mod tests {
             pause_on_fullscreen: false,
             pause_on_battery: true,
             nsfw_enabled: false,
+            accent: None,
+            layout: crate::models::Layout::Moodboard,
         });
         assert!(launcher
             .commands()

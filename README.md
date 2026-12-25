@@ -25,7 +25,7 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 
 ### Library & browsing
 - Local **SQLite** library with filters for All, Local, Downloaded, Favorites, and Live, plus title search and newest-first sorting.
-- Two appearances: **Darkroom** (grid + details inspector) and **Moodboard** (mosaic view + slide-out inspector).
+- Six colour themes (**Darkroom**, **Moodboard**, **Moodboard Dark**, **Midnight**, **Sage**, **Blush**) with six accent colours, and two switchable UI layouts (top-navigation mosaic default, or classic sidebar) that every theme uses.
 - **Single-click** a wallpaper to show its details in the right-side inspector; **double-click** to open the full-screen preview; or use the **Open full preview** button in the inspector.
 - Generated JPEG thumbnails and accent colors, favorites, metadata display, "Reveal in Explorer", and remove.
 - Import your own files via the file picker.

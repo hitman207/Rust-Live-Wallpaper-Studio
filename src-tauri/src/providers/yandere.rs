@@ -1,10 +1,11 @@
-//! yande.re static search provider (NSFW-only, keyless).
+//! yande.re static search provider (NSFW-only; credentials required for use).
 //!
-//! Talks to the public Moebooru `post.json` endpoint. No API key, account,
-//! cookies or auth headers are used. Every request pins `rating:e` and sends
-//! negative safety tags; every response item is re-checked locally against a
-//! hard blocklist before mapping.
+//! Talks to the public Moebooru `post.json` endpoint. Saved credentials are
+//! sent as `login` and `api_key` query parameters. Every request pins
+//! `rating:e` and sends negative safety tags; every response item is
+//! re-checked locally against a hard blocklist before mapping.
 
+use crate::credentials::Credentials;
 use crate::models::{ProviderInfo, RemoteWallpaper, SearchPage, SearchQuery, SortOrder};
 use crate::providers::{SearchFuture, USER_AGENT};
 use serde_json::Value;
@@ -72,11 +73,12 @@ const BLOCKED_TAG_PREFIXES: &[&str] = &[
 pub struct YandereProvider {
     client: reqwest::Client,
     base_url: String,
+    credentials: Credentials,
 }
 
 impl YandereProvider {
-    pub fn new(client: reqwest::Client) -> Self {
-        Self::with_client_and_base_url(client, DEFAULT_BASE_URL)
+    pub fn new(client: reqwest::Client, credentials: Credentials) -> Self {
+        Self::with_client_and_base_url_and_credentials(client, DEFAULT_BASE_URL, credentials)
     }
 
     /// Test constructor: allows a local `wiremock` server and plain HTTP.
@@ -92,10 +94,25 @@ impl YandereProvider {
 
     /// Constructor with an explicit client (used for timeout/error tests and production).
     pub fn with_client_and_base_url(client: reqwest::Client, base_url: impl Into<String>) -> Self {
+        Self::with_client_and_base_url_and_credentials(client, base_url, Credentials::in_memory())
+    }
+
+    fn with_client_and_base_url_and_credentials(
+        client: reqwest::Client,
+        base_url: impl Into<String>,
+        credentials: Credentials,
+    ) -> Self {
         Self {
             client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
+            credentials,
         }
+    }
+
+    /// Attach a credential store (tests use an in-memory one).
+    pub fn with_credentials(mut self, credentials: Credentials) -> Self {
+        self.credentials = credentials;
+        self
     }
 }
 
@@ -106,6 +123,7 @@ impl crate::providers::Provider for YandereProvider {
             name: "yande.re".to_string(),
             static_only: true,
             filters: vec!["nsfw".into(), "minWidth".into(), "sort".into()],
+            requires_credentials: true,
         }
     }
 
@@ -125,11 +143,15 @@ impl YandereProvider {
             });
         }
         let page = query.page.max(1);
-        let params: Vec<(String, String)> = vec![
+        let mut params: Vec<(String, String)> = vec![
             ("tags".into(), build_tags(query)),
             ("limit".into(), PAGE_LIMIT.to_string()),
             ("page".into(), page.to_string()),
         ];
+        if let Some(credential) = self.credentials.get("yandere") {
+            params.push(("login".into(), credential.identifier));
+            params.push(("api_key".into(), credential.secret));
+        }
 
         let response = self
             .client
@@ -137,7 +159,7 @@ impl YandereProvider {
             .query(&params)
             .send()
             .await
-            .map_err(|e| format!("Could not reach yande.re: {e}"))?;
+            .map_err(|e| format!("Could not reach yande.re: {}", e.without_url()))?;
         let status = response.status().as_u16();
         if status == 429 || status == 503 {
             return Err(
@@ -155,7 +177,7 @@ impl YandereProvider {
         let body: Value = response
             .json()
             .await
-            .map_err(|e| format!("yande.re returned invalid data: {e}"))?;
+            .map_err(|e| format!("yande.re returned invalid data: {}", e.without_url()))?;
         let Some(entries) = body.as_array() else {
             return Err("yande.re returned invalid data: expected a list of posts".to_string());
         };
@@ -443,12 +465,31 @@ mod tests {
 
     #[tokio::test]
     async fn info_matches_contract() {
-        let provider = YandereProvider::new(reqwest::Client::new());
+        let provider = YandereProvider::new(reqwest::Client::new(), Credentials::in_memory());
         let info = provider.info();
         assert_eq!(info.id, "yandere");
         assert_eq!(info.name, "yande.re");
         assert!(info.static_only);
         assert_eq!(info.filters, vec!["nsfw", "minWidth", "sort"]);
+        assert!(info.requires_credentials);
+    }
+
+    #[tokio::test]
+    async fn request_sends_saved_login_and_api_key() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/post.json"))
+            .and(query_param("login", "alice"))
+            .and(query_param("api_key", "secret-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("[]"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let credentials = Credentials::in_memory();
+        credentials.set("yandere", "alice", "secret-key").unwrap();
+        let provider = YandereProvider::with_base_url(server.uri()).with_credentials(credentials);
+        provider.search(&query("landscape")).await.expect("search should succeed");
+        server.verify().await;
     }
 
     #[tokio::test]
@@ -1233,5 +1274,50 @@ mod tests {
                 "body {body:?} gave: {err}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn timeout_and_invalid_body_errors_do_not_leak_credentials() {
+        let credentials = Credentials::in_memory();
+        credentials.set("yandere", "alice", "secret-key").unwrap();
+
+        let slow = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/post.json"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string("[]")
+                    .set_delay(Duration::from_millis(700)),
+            )
+            .mount(&slow)
+            .await;
+        let client = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .https_only(false)
+            .timeout(Duration::from_millis(120))
+            .build()
+            .expect("test client");
+        let provider = YandereProvider::with_client_and_base_url(client, slow.uri())
+            .with_credentials(credentials.clone());
+        let err = provider.search(&query("landscape")).await.unwrap_err();
+        assert!(err.starts_with("Could not reach yande.re:"), "got: {err}");
+        assert!(
+            !err.contains("alice") && !err.contains("secret-key"),
+            "timeout error leaked credentials: {err}"
+        );
+
+        let bad = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/post.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("not json"))
+            .mount(&bad)
+            .await;
+        let provider = YandereProvider::with_base_url(bad.uri()).with_credentials(credentials);
+        let err = provider.search(&query("landscape")).await.unwrap_err();
+        assert!(err.starts_with("yande.re returned invalid data:"), "got: {err}");
+        assert!(
+            !err.contains("alice") && !err.contains("secret-key"),
+            "decode error leaked credentials: {err}"
+        );
     }
 }

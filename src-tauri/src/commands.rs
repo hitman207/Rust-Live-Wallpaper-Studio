@@ -16,6 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 
 const NSFW_DISABLED_MESSAGE: &str =
     "NSFW sources are disabled. Enable them in Settings (18+ only).";
+const CREDENTIALS_REQUIRED_MESSAGE: &str =
+    "This source needs an API key. Add one in Settings to enable it.";
 
 /// NSFW-origin wallpapers follow the live 18+ setting everywhere, not just in
 /// provider search and download.
@@ -91,11 +93,19 @@ pub fn clear_provider_credentials(
     state.credentials.clear(&provider)
 }
 
-/// Defense in depth: NSFW providers are listed for the UI to filter, but the
-/// backend refuses to search or download from them unless the live setting allows it.
-fn check_provider_allowed(info: &ProviderInfo, nsfw_enabled: bool) -> Result<(), String> {
+/// Defense in depth: the UI filters providers, but the backend refuses to
+/// search or download from a provider unless the live setting allows it and
+/// any required API credentials are configured.
+fn check_provider_allowed(
+    info: &ProviderInfo,
+    nsfw_enabled: bool,
+    credentials: &crate::credentials::Credentials,
+) -> Result<(), String> {
     if !nsfw_enabled && info.filters.iter().any(|filter| filter == "nsfw") {
         return Err(NSFW_DISABLED_MESSAGE.to_string());
+    }
+    if info.requires_credentials && credentials.get(&info.id).is_none() {
+        return Err(CREDENTIALS_REQUIRED_MESSAGE.to_string());
     }
     Ok(())
 }
@@ -103,11 +113,12 @@ fn check_provider_allowed(info: &ProviderInfo, nsfw_enabled: bool) -> Result<(),
 /// Gate a download by the item's provider id using the same rule as search.
 fn check_download_allowed(
     providers: &[Box<dyn crate::providers::Provider>],
+    credentials: &crate::credentials::Credentials,
     provider_id: &str,
     nsfw_enabled: bool,
 ) -> Result<(), String> {
     if let Some(provider) = providers.iter().find(|p| p.info().id == provider_id) {
-        check_provider_allowed(&provider.info(), nsfw_enabled)?;
+        check_provider_allowed(&provider.info(), nsfw_enabled, credentials)?;
     }
     Ok(())
 }
@@ -124,7 +135,7 @@ pub async fn search_remote(
         .find(|candidate| candidate.info().id == provider)
         .ok_or_else(|| "Unknown provider".to_string())?;
     let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
-    check_provider_allowed(&provider.info(), nsfw_enabled)?;
+    check_provider_allowed(&provider.info(), nsfw_enabled, &state.credentials)?;
     let mut query = query;
     if query.page == 0 {
         query.page = 1;
@@ -139,7 +150,10 @@ pub async fn download_remote(
     item: RemoteWallpaper,
 ) -> Result<Wallpaper, String> {
     let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
-    check_download_allowed(&state.providers, &item.provider, nsfw_enabled)?;
+    check_download_allowed(&state.providers, &state.credentials, &item.provider, nsfw_enabled)?;
+    if let Some(provider) = state.providers.iter().find(|p| p.info().id == item.provider) {
+        provider.prepare_download(&item.remote_id).await?;
+    }
     let emit_app = app.clone();
     let changed_app = app.clone();
     state
@@ -496,8 +510,10 @@ impl AppState {
 mod tests {
     use super::{
         check_download_allowed, check_provider_allowed, ensure_origin_allowed, next_id,
-        origin_is_nsfw, previous_allowed_id, selectable_static_ids, NSFW_DISABLED_MESSAGE,
+        origin_is_nsfw, previous_allowed_id, selectable_static_ids, CREDENTIALS_REQUIRED_MESSAGE,
+        NSFW_DISABLED_MESSAGE,
     };
+    use crate::credentials::Credentials;
     use crate::db::Db;
     use crate::models::{Origin, ProviderInfo, SearchPage, SearchQuery, Wallpaper, WallpaperKind};
     use crate::providers::{Provider, SearchFuture};
@@ -509,6 +525,16 @@ mod tests {
             name: "Test".into(),
             static_only: true,
             filters: filters.iter().map(|filter| filter.to_string()).collect(),
+            requires_credentials: false,
+        }
+    }
+
+    fn keyed_info(id: &str, filters: &[&str]) -> ProviderInfo {
+        ProviderInfo {
+            id: id.into(),
+            name: id.into(),
+            requires_credentials: true,
+            ..info(filters)
         }
     }
 
@@ -528,6 +554,8 @@ mod tests {
         vec![
             Box::new(StubProvider(info(&["minWidth"]))),
             Box::new(StubProvider(ProviderInfo { id: "nsfw-test".into(), ..info(&["minWidth", "nsfw"]) })),
+            Box::new(StubProvider(keyed_info("unsplash", &["minWidth"]))),
+            Box::new(StubProvider(keyed_info("danbooru", &["minWidth", "nsfw"]))),
         ]
     }
 
@@ -556,28 +584,82 @@ mod tests {
 
     #[test]
     fn nsfw_provider_requires_live_setting() {
+        let credentials = Credentials::in_memory();
         let sfw = info(&["minWidth"]);
         let nsfw = info(&["minWidth", "nsfw"]);
-        assert!(check_provider_allowed(&sfw, false).is_ok());
-        assert!(check_provider_allowed(&sfw, true).is_ok());
-        assert!(check_provider_allowed(&nsfw, true).is_ok());
+        assert!(check_provider_allowed(&sfw, false, &credentials).is_ok());
+        assert!(check_provider_allowed(&sfw, true, &credentials).is_ok());
+        assert!(check_provider_allowed(&nsfw, true, &credentials).is_ok());
         assert_eq!(
-            check_provider_allowed(&nsfw, false).unwrap_err(),
+            check_provider_allowed(&nsfw, false, &credentials).unwrap_err(),
             "NSFW sources are disabled. Enable them in Settings (18+ only)."
+        );
+    }
+
+    #[test]
+    fn providers_with_required_credentials_need_saved_key() {
+        let credentials = Credentials::in_memory();
+        let keyed_sfw = keyed_info("unsplash", &["minWidth"]);
+        let keyed_nsfw = keyed_info("danbooru", &["minWidth", "nsfw"]);
+        assert_eq!(
+            check_provider_allowed(&keyed_sfw, false, &credentials).unwrap_err(),
+            CREDENTIALS_REQUIRED_MESSAGE
+        );
+        assert_eq!(
+            check_provider_allowed(&keyed_nsfw, true, &credentials).unwrap_err(),
+            CREDENTIALS_REQUIRED_MESSAGE
+        );
+        assert_eq!(
+            check_provider_allowed(&keyed_nsfw, false, &credentials).unwrap_err(),
+            NSFW_DISABLED_MESSAGE
+        );
+
+        credentials.set("unsplash", "", "key").unwrap();
+        credentials.set("danbooru", "user", "key").unwrap();
+        assert!(check_provider_allowed(&keyed_sfw, false, &credentials).is_ok());
+        assert!(check_provider_allowed(&keyed_nsfw, true, &credentials).is_ok());
+        assert_eq!(
+            check_provider_allowed(&keyed_nsfw, false, &credentials).unwrap_err(),
+            NSFW_DISABLED_MESSAGE
         );
     }
 
     #[test]
     fn download_gate_blocks_nsfw_provider_when_disabled() {
         let providers = providers();
-        let err = check_download_allowed(&providers, "nsfw-test", false).unwrap_err();
+        let credentials = Credentials::in_memory();
+        let err = check_download_allowed(&providers, &credentials, "nsfw-test", false).unwrap_err();
         assert_eq!(
             err,
             "NSFW sources are disabled. Enable them in Settings (18+ only)."
         );
-        assert!(check_download_allowed(&providers, "nsfw-test", true).is_ok());
-        assert!(check_download_allowed(&providers, "test", false).is_ok());
-        assert!(check_download_allowed(&providers, "unknown", false).is_ok());
+        assert!(check_download_allowed(&providers, &credentials, "nsfw-test", true).is_ok());
+        assert!(check_download_allowed(&providers, &credentials, "test", false).is_ok());
+        assert!(check_download_allowed(&providers, &credentials, "unknown", false).is_ok());
+        assert_eq!(
+            check_download_allowed(&providers, &credentials, "unsplash", false).unwrap_err(),
+            CREDENTIALS_REQUIRED_MESSAGE
+        );
+        credentials.set("unsplash", "", "key").unwrap();
+        assert!(check_download_allowed(&providers, &credentials, "unsplash", false).is_ok());
+
+        // Keyed NSFW provider: NSFW-on without key, with key, and NSFW-off with key.
+        assert_eq!(
+            check_download_allowed(&providers, &credentials, "danbooru", true).unwrap_err(),
+            CREDENTIALS_REQUIRED_MESSAGE
+        );
+        credentials.set("danbooru", "user", "key").unwrap();
+        assert!(check_download_allowed(&providers, &credentials, "danbooru", true).is_ok());
+        assert_eq!(
+            check_download_allowed(&providers, &credentials, "danbooru", false).unwrap_err(),
+            NSFW_DISABLED_MESSAGE
+        );
+    }
+
+    #[tokio::test]
+    async fn default_prepare_download_hook_is_a_noop() {
+        let provider = StubProvider(info(&["minWidth"]));
+        assert!(provider.prepare_download("remote-id").await.is_ok());
     }
 
     fn wallpaper(id: &str, origin: Origin) -> Wallpaper {
@@ -622,7 +704,15 @@ mod tests {
             );
             assert!(ensure_origin_allowed(origin, true).is_ok());
         }
-        for origin in [Origin::Local, Origin::Wallhaven, Origin::Wikimedia] {
+        for origin in [
+            Origin::Local,
+            Origin::Wallhaven,
+            Origin::Wikimedia,
+            Origin::Nasa,
+            Origin::Cleveland,
+            Origin::Unsplash,
+            Origin::Pixabay,
+        ] {
             assert!(!origin_is_nsfw(origin), "{origin:?} is an SFW origin");
             assert!(ensure_origin_allowed(origin, false).is_ok());
         }

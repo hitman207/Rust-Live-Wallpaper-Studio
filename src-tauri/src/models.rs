@@ -20,6 +20,10 @@ pub enum Origin {
     Local,
     Wallhaven,
     Wikimedia,
+    Nasa,
+    Cleveland,
+    Unsplash,
+    Pixabay,
     Danbooru,
     E621,
     Yandere,
@@ -28,10 +32,32 @@ pub enum Origin {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Appearance {
     Darkroom,
     Moodboard,
+    MoodboardDark,
+    Midnight,
+    Sage,
+    Blush,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    Terracotta,
+    Amber,
+    Forest,
+    Ocean,
+    Plum,
+    Rose,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    Moodboard,
+    Sidebar,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -164,6 +190,7 @@ pub struct ProviderInfo {
     pub name: String,
     pub static_only: bool,
     pub filters: Vec<String>,
+    pub requires_credentials: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -213,6 +240,12 @@ pub struct Settings {
     /// Missing in older persisted settings files; defaults to false.
     #[serde(default)]
     pub nsfw_enabled: bool,
+    /// Missing in older persisted settings files; `None` uses the theme's default accent.
+    #[serde(default)]
+    pub accent: Option<Accent>,
+    /// Missing in older persisted settings files; defaults to the top-navigation layout.
+    #[serde(default)]
+    pub layout: Layout,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -246,6 +279,12 @@ impl Default for Appearance {
     }
 }
 
+impl Default for Layout {
+    fn default() -> Self {
+        Layout::Moodboard
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -253,6 +292,8 @@ impl Default for Settings {
             pause_on_fullscreen: true,
             pause_on_battery: false,
             nsfw_enabled: false,
+            accent: None,
+            layout: Layout::Moodboard,
         }
     }
 }
@@ -295,6 +336,10 @@ impl fmt::Display for Origin {
             Origin::Local => "local",
             Origin::Wallhaven => "wallhaven",
             Origin::Wikimedia => "wikimedia",
+            Origin::Nasa => "nasa",
+            Origin::Cleveland => "cleveland",
+            Origin::Unsplash => "unsplash",
+            Origin::Pixabay => "pixabay",
             Origin::Danbooru => "danbooru",
             Origin::E621 => "e621",
             Origin::Yandere => "yandere",
@@ -313,6 +358,10 @@ impl FromStr for Origin {
             "local" => Ok(Origin::Local),
             "wallhaven" => Ok(Origin::Wallhaven),
             "wikimedia" => Ok(Origin::Wikimedia),
+            "nasa" => Ok(Origin::Nasa),
+            "cleveland" => Ok(Origin::Cleveland),
+            "unsplash" => Ok(Origin::Unsplash),
+            "pixabay" => Ok(Origin::Pixabay),
             "danbooru" => Ok(Origin::Danbooru),
             "e621" => Ok(Origin::E621),
             "yandere" => Ok(Origin::Yandere),
@@ -328,6 +377,10 @@ impl fmt::Display for Appearance {
         let text = match self {
             Appearance::Darkroom => "darkroom",
             Appearance::Moodboard => "moodboard",
+            Appearance::MoodboardDark => "moodboard-dark",
+            Appearance::Midnight => "midnight",
+            Appearance::Sage => "sage",
+            Appearance::Blush => "blush",
         };
         f.write_str(text)
     }
@@ -340,6 +393,10 @@ impl FromStr for Appearance {
         match s {
             "darkroom" => Ok(Appearance::Darkroom),
             "moodboard" => Ok(Appearance::Moodboard),
+            "moodboard-dark" => Ok(Appearance::MoodboardDark),
+            "midnight" => Ok(Appearance::Midnight),
+            "sage" => Ok(Appearance::Sage),
+            "blush" => Ok(Appearance::Blush),
             other => Err(format!("unknown appearance: {other}")),
         }
     }
@@ -356,6 +413,8 @@ mod tests {
             pause_on_fullscreen: true,
             pause_on_battery: false,
             nsfw_enabled: false,
+            accent: None,
+            layout: Layout::Moodboard,
         });
         assert_eq!(LiveStatus::default(), LiveStatus {
             phase: LivePhase::Idle,
@@ -373,6 +432,10 @@ mod tests {
             Origin::Gelbooru,
             Origin::Rule34,
             Origin::Wallhaven,
+            Origin::Nasa,
+            Origin::Cleveland,
+            Origin::Unsplash,
+            Origin::Pixabay,
             Origin::Danbooru,
             Origin::E621,
             Origin::Yandere,
@@ -381,14 +444,47 @@ mod tests {
             let wire = serde_json::to_string(&origin).unwrap();
             let text = wire.trim_matches('"');
             assert_eq!(text.parse::<Origin>().unwrap(), origin);
+            assert_eq!(serde_json::from_str::<Origin>(&wire).unwrap(), origin);
             assert_eq!(origin.to_string(), text);
         }
         assert_eq!(serde_json::to_string(&Origin::Gelbooru).unwrap(), "\"gelbooru\"");
         assert_eq!(serde_json::to_string(&Origin::Rule34).unwrap(), "\"rule34\"");
+        assert_eq!(serde_json::to_string(&Origin::Nasa).unwrap(), "\"nasa\"");
+        assert_eq!(serde_json::to_string(&Origin::Cleveland).unwrap(), "\"cleveland\"");
+        assert_eq!(serde_json::to_string(&Origin::Unsplash).unwrap(), "\"unsplash\"");
+        assert_eq!(serde_json::to_string(&Origin::Pixabay).unwrap(), "\"pixabay\"");
         assert_eq!(serde_json::to_string(&AspectFilter::Ratio16x9).unwrap(), "\"16x9\"");
         assert_eq!(serde_json::to_string(&AspectFilter::Ratio21x9).unwrap(), "\"21x9\"");
         assert_eq!(serde_json::to_string(&LivePhase::PausedFullscreen).unwrap(), "\"paused_fullscreen\"");
         assert_eq!(serde_json::to_string(&DesktopMode::None).unwrap(), "\"none\"");
+        assert_eq!(serde_json::to_string(&Appearance::MoodboardDark).unwrap(), "\"moodboard-dark\"");
+        for appearance in [
+            Appearance::Darkroom,
+            Appearance::Moodboard,
+            Appearance::MoodboardDark,
+            Appearance::Midnight,
+            Appearance::Sage,
+            Appearance::Blush,
+        ] {
+            let wire = serde_json::to_string(&appearance).unwrap();
+            let text = wire.trim_matches('"');
+            assert_eq!(text.parse::<Appearance>().unwrap(), appearance);
+            assert_eq!(serde_json::from_str::<Appearance>(&wire).unwrap(), appearance);
+            assert_eq!(appearance.to_string(), text);
+        }
+        for accent in [
+            Accent::Terracotta,
+            Accent::Amber,
+            Accent::Forest,
+            Accent::Ocean,
+            Accent::Plum,
+            Accent::Rose,
+        ] {
+            let wire = serde_json::to_string(&accent).unwrap();
+            assert_eq!(serde_json::from_str::<Accent>(&wire).unwrap(), accent);
+        }
+        assert_eq!(serde_json::to_string(&Layout::Moodboard).unwrap(), "\"moodboard\"");
+        assert_eq!(serde_json::to_string(&Layout::Sidebar).unwrap(), "\"sidebar\"");
     }
 
     #[test]
@@ -415,5 +511,39 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         assert!(json.contains("\"nsfwEnabled\":true"));
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn settings_accent_roundtrip_and_invalid_values_rejected() {
+        let settings = Settings {
+            appearance: Appearance::MoodboardDark,
+            accent: Some(Accent::Ocean),
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"accent\":\"ocean\""));
+        assert!(json.contains("\"appearance\":\"moodboard-dark\""));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+
+        let bad_accent = r#"{"appearance":"moodboard","pauseOnFullscreen":true,"pauseOnBattery":false,"accent":"neon"}"#;
+        assert!(serde_json::from_str::<Settings>(bad_accent).is_err());
+        let old = r#"{"appearance":"moodboard","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
+        assert_eq!(serde_json::from_str::<Settings>(old).unwrap().accent, None);
+    }
+
+    #[test]
+    fn settings_layout_roundtrip_and_invalid_values_rejected() {
+        let settings = Settings {
+            layout: Layout::Sidebar,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"layout\":\"sidebar\""));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+
+        let old = r#"{"appearance":"moodboard","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
+        assert_eq!(serde_json::from_str::<Settings>(old).unwrap().layout, Layout::Moodboard);
+        let bad = r#"{"appearance":"moodboard","pauseOnFullscreen":true,"pauseOnBattery":false,"layout":"grid"}"#;
+        assert!(serde_json::from_str::<Settings>(bad).is_err());
     }
 }

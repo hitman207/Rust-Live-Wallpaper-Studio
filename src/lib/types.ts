@@ -3,12 +3,24 @@ export type Origin =
   | "local"
   | "wallhaven"
   | "wikimedia"
+  | "nasa"
+  | "cleveland"
+  | "unsplash"
+  | "pixabay"
   | "danbooru"
   | "e621"
   | "yandere"
   | "gelbooru"
   | "rule34";
-export type Appearance = "darkroom" | "moodboard";
+export type Appearance =
+  | "darkroom"
+  | "moodboard"
+  | "moodboard-dark"
+  | "midnight"
+  | "sage"
+  | "blush";
+export type Accent = "terracotta" | "amber" | "forest" | "ocean" | "plum" | "rose";
+export type Layout = "moodboard" | "sidebar";
 export type LibraryFilter = "all" | "local" | "downloaded" | "favorites" | "live";
 export type AspectFilter = "any" | "16x9" | "16x10" | "21x9";
 export type SortOrder = "relevance" | "latest" | "popular";
@@ -88,6 +100,7 @@ export interface ProviderInfo {
   name: string;
   staticOnly: boolean;
   filters: string[];
+  requiresCredentials: boolean;
 }
 
 export interface CredentialStatus {
@@ -127,6 +140,8 @@ export interface LibraryCounts {
 
 export interface Settings {
   appearance: Appearance;
+  accent: Accent | null;
+  layout: Layout;
   pauseOnFullscreen: boolean;
   pauseOnBattery: boolean;
   nsfwEnabled: boolean;

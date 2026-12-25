@@ -44,6 +44,7 @@ impl crate::providers::Provider for WikimediaProvider {
             name: "Wikimedia Commons".to_string(),
             static_only: true,
             filters: vec!["minWidth".into()],
+            requires_credentials: false,
         }
     }
 

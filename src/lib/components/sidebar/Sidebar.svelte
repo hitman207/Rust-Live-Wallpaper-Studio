@@ -1,6 +1,6 @@
 <script lang="ts">
   import { store } from "../../store.svelte";
-  import { providerHint } from "../../providers";
+  import { ALL_SOURCES_ID, providerHint, providerLabel } from "../../providers";
   import brandLogo from "../../../../assets/logo-options/logo-1-minimal.svg?raw";
 
   const view = $derived(store.route.view);
@@ -89,6 +89,13 @@
   {#if view === "discover"}
     <div class="sources">
       <div class="section-label">SOURCES</div>
+      <button
+        class={{ source: true, active: store.discover.providerId === ALL_SOURCES_ID }}
+        onclick={() => void store.setProvider(ALL_SOURCES_ID)}
+      >
+        <span class="source-name">{providerLabel(ALL_SOURCES_ID)}</span>
+        <span class="source-hint">{providerHint({ id: ALL_SOURCES_ID, filters: [] })}</span>
+      </button>
       {#each store.visibleProviders as provider (provider.id)}
         <button
           class={{ source: true, active: store.discover.providerId === provider.id }}

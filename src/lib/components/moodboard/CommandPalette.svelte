@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MOODS, type Mood } from "../../mood";
-  import { isNsfwProvider, isNsfwProviderId } from "../../providers";
+  import { isNsfwProvider } from "../../providers";
   import { store } from "../../store.svelte";
 
   let {
@@ -22,13 +22,20 @@
   const query = $derived(text.trim().toLowerCase());
   const rows = $derived<Row[]>([
     ...(query
-      ? store.visibleProviders.map(
-          (provider): Row => ({
+      ? [
+          {
             kind: "provider",
-            providerId: provider.id,
-            label: `Search ${provider.name}${isNsfwProvider(provider) ? " (18+)" : ""} for “${text.trim()}”`,
-          }),
-        )
+            providerId: "all",
+            label: `Search all sources for “${text.trim()}”`,
+          } as Row,
+          ...store.visibleProviders.map(
+            (provider): Row => ({
+              kind: "provider",
+              providerId: provider.id,
+              label: `Search ${provider.name}${isNsfwProvider(provider) ? " (18+)" : ""} for “${text.trim()}”`,
+            }),
+          ),
+        ]
       : []),
     ...MOODS.filter((mood) => !query || mood.label.toLowerCase().includes(query)).map(
       (mood): Row => ({ kind: "mood", mood, label: mood.label }),
@@ -67,7 +74,11 @@
       await store.runMood(row.mood);
       return;
     }
-    if (!store.settings.nsfwEnabled && isNsfwProviderId(row.providerId, store.providers)) return;
+    if (
+      row.providerId !== "all" &&
+      !store.visibleProviders.some((p) => p.id === row.providerId)
+    )
+      return;
 
     store.resetDiscover(row.providerId);
     store.discover.text = text.trim();
@@ -90,7 +101,7 @@
           bind:this={input}
           bind:value={text}
           onkeydown={onKeydown}
-          placeholder="Search wallpapers or browse a mood…"
+          placeholder="Search all sources or browse a mood…"
           aria-label="Search wallpapers"
         />
         <kbd>ESC</kbd>
@@ -125,7 +136,7 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    background: rgb(42 37 32 / 0.28);
+    background: var(--scrim, rgb(42 37 32 / 0.28));
     backdrop-filter: blur(6px);
   }
 

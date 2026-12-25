@@ -1,0 +1,327 @@
+// Dev-only in-browser Tauri IPC mock so `npm run dev` is usable outside the
+// desktop shell for UI testing. Never loaded inside Tauri or production builds.
+
+import { isAccent, isAppearance, isLayout } from "./themes";
+import type { Accent, Appearance, Layout } from "./types";
+
+type MockCredential = { identifier: string; secret: string };
+type MockSettings = {
+  appearance: Appearance;
+  accent: Accent | null;
+  layout: Layout;
+  pauseOnFullscreen: boolean;
+  pauseOnBattery: boolean;
+  nsfwEnabled: boolean;
+};
+
+const PROVIDERS = [
+  { id: "wallhaven", name: "Wallhaven", staticOnly: true, filters: ["minWidth", "aspect", "sort"], requiresCredentials: false },
+  { id: "wikimedia", name: "Wikimedia Commons", staticOnly: true, filters: ["minWidth"], requiresCredentials: false },
+  { id: "nasa", name: "NASA Image Library", staticOnly: true, filters: ["minWidth"], requiresCredentials: false },
+  { id: "cleveland", name: "Cleveland Museum of Art", staticOnly: true, filters: ["minWidth"], requiresCredentials: false },
+  { id: "unsplash", name: "Unsplash", staticOnly: true, filters: ["minWidth", "sort"], requiresCredentials: true },
+  { id: "pixabay", name: "Pixabay", staticOnly: true, filters: ["minWidth", "sort"], requiresCredentials: true },
+  { id: "danbooru", name: "Danbooru", staticOnly: true, filters: ["nsfw", "minWidth", "sort"], requiresCredentials: true },
+  { id: "e621", name: "e621", staticOnly: true, filters: ["nsfw", "minWidth", "sort"], requiresCredentials: true },
+  { id: "yandere", name: "yande.re", staticOnly: true, filters: ["nsfw", "minWidth", "sort"], requiresCredentials: true },
+  { id: "gelbooru", name: "Gelbooru", staticOnly: true, filters: ["nsfw", "minWidth", "sort"], requiresCredentials: true },
+  { id: "rule34", name: "Rule34", staticOnly: true, filters: ["nsfw", "minWidth", "sort"], requiresCredentials: true },
+];
+
+const CRED_KEY = "ws-dev-credentials";
+const SETTINGS_KEY = "ws-dev-settings";
+const PAGE_SIZE = 6;
+const TOTAL_PER_PROVIDER = 15;
+
+const HUE: Record<string, number> = {
+  wallhaven: 205,
+  wikimedia: 145,
+  nasa: 225,
+  cleveland: 35,
+  unsplash: 265,
+  pixabay: 175,
+  danbooru: 330,
+  e621: 15,
+  yandere: 350,
+  gelbooru: 300,
+  rule34: 285,
+};
+
+const callbacks = new Map<number, (payload: unknown) => void>();
+let nextCallback = 1;
+let settings: MockSettings = loadSettings();
+let credentials: Record<string, MockCredential> = loadCredentials();
+let library: Record<string, unknown>[] = [];
+let desktop: { mode: "none" | "static"; staticWallpaperId: string | null } = {
+  mode: "none",
+  staticWallpaperId: null,
+};
+
+function loadSettings(): MockSettings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null");
+    if (saved && typeof saved === "object") {
+      return {
+        appearance: isAppearance(saved.appearance) ? saved.appearance : "darkroom",
+        accent: isAccent(saved.accent) ? saved.accent : null,
+        layout: isLayout(saved.layout) ? saved.layout : "moodboard",
+        pauseOnFullscreen: saved.pauseOnFullscreen ?? true,
+        pauseOnBattery: saved.pauseOnBattery ?? false,
+        nsfwEnabled: saved.nsfwEnabled ?? false,
+      };
+    }
+  } catch {
+    // ignore broken local storage
+  }
+  return {
+    appearance: "darkroom",
+    accent: null,
+    layout: "moodboard",
+    pauseOnFullscreen: true,
+    pauseOnBattery: false,
+    nsfwEnabled: false,
+  };
+}
+
+function loadCredentials(): Record<string, MockCredential> {
+  try {
+    return JSON.parse(localStorage.getItem(CRED_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function persistCredentials() {
+  localStorage.setItem(CRED_KEY, JSON.stringify(credentials));
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/[<>&"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+function mockThumb(provider: string, title: string, seed: number): string {
+  const hue = ((HUE[provider] ?? 210) + seed * 17) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${hue} 42% 34%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360} 46% 14%)"/></linearGradient></defs><rect width="640" height="400" fill="url(#g)"/><circle cx="${110 + seed * 90}" cy="${120 + (seed % 3) * 35}" r="82" fill="hsla(${(hue + 170) % 360} 55% 60% / 0.35)"/><text x="28" y="360" fill="#f5f1e8" font-family="sans-serif" font-size="26" font-weight="600">${escapeXml(provider)}</text><text x="28" y="388" fill="#d0c7b8" font-family="sans-serif" font-size="14">${escapeXml(title)}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const idleLive = () => ({ phase: "idle", wallpaperId: null, title: null, message: null });
+
+async function searchRemote(providerId: string, query: { text: string; page: number; minWidth: number | null }) {
+  const provider = PROVIDERS.find((item) => item.id === providerId);
+  if (!provider) throw "Unknown provider";
+  if (provider.filters.includes("nsfw") && !settings.nsfwEnabled) {
+    throw "NSFW sources are disabled. Enable them in Settings (18+ only).";
+  }
+  if (provider.requiresCredentials && !credentials[providerId]?.secret) {
+    throw "This source needs an API key. Add one in Settings to enable it.";
+  }
+  await wait(120 + (providerId.length % 4) * 30);
+  const text = query.text.trim();
+  if (text.toLowerCase().includes("simulate-failure") && providerId === "pixabay") {
+    throw "Pixabay is temporarily unavailable. Try again later.";
+  }
+  const page = Math.max(1, query.page || 1);
+  const start = (page - 1) * PAGE_SIZE;
+  const label = provider.name;
+  const items = Array.from({ length: Math.max(0, Math.min(PAGE_SIZE, TOTAL_PER_PROVIDER - start)) }, (_, offset) => {
+    const index = start + offset + 1;
+    const title = `${text || "Popular"} · ${label} #${index}`;
+    const thumb = mockThumb(providerId, title, index);
+    const format = "jpg";
+    return {
+      provider: providerId,
+      remoteId: `${providerId}-${page}-${index}`,
+      title,
+      thumbUrl: thumb,
+      fullUrl: thumb,
+      width: 1920 + ((index * 160) % 1600),
+      height: 1080 + ((index * 90) % 900),
+      fileSize: 900_000 + index * 48_000,
+      format,
+      sourceUrl: `https://example.com/${providerId}/${index}`,
+      author: `${label} Contributor`,
+      license: provider.filters.includes("nsfw") ? "18+ demo" : providerId === "nasa" ? "Public Domain (NASA)" : providerId === "cleveland" ? "CC0" : "Demo license",
+      licenseUrl: null,
+      creditText: `${label} · browser demo`,
+    };
+  });
+  return {
+    items,
+    page,
+    hasMore: start + PAGE_SIZE < TOTAL_PER_PROVIDER,
+    total: TOTAL_PER_PROVIDER,
+  };
+}
+
+function requireCredentialFields(providerId: string, identifier: string, secret: string) {
+  if (providerId === "wallhaven" || providerId === "unsplash" || providerId === "pixabay") {
+    if (!secret.trim()) throw "API key is required.";
+    return { identifier: "", secret: secret.trim() };
+  }
+  if (!identifier.trim()) {
+    throw providerId === "gelbooru" || providerId === "rule34" ? "User ID is required." : "Username is required.";
+  }
+  if (!secret.trim()) throw "API key is required.";
+  if ((providerId === "gelbooru" || providerId === "rule34") && !/^\d+$/.test(identifier.trim())) {
+    throw "User ID must be numeric.";
+  }
+  return { identifier: identifier.trim(), secret: secret.trim() };
+}
+
+async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<unknown> {
+  switch (cmd) {
+    case "plugin:event|listen":
+      return Number(args.handler);
+    case "plugin:event|unlisten":
+      return null;
+    case "get_app_info":
+      return {
+        version: "0.1.0 (browser demo)",
+        libraryRoot: "Browser demo (in-memory library)",
+        dbPath: "Browser demo (localStorage settings & credentials)",
+      };
+    case "get_providers":
+      return PROVIDERS;
+    case "get_settings":
+      return settings;
+    case "update_settings":
+      settings = args.settings as MockSettings;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      return settings;
+    case "get_credential_status":
+      return PROVIDERS.filter((provider) => provider.requiresCredentials || provider.id === "wallhaven").map((provider) => ({
+        provider: provider.id,
+        configured: Boolean(credentials[provider.id]?.secret),
+      }));
+    case "set_provider_credentials": {
+      const provider = String(args.provider ?? "");
+      if (!PROVIDERS.some((item) => item.id === provider)) throw "Unsupported credential provider.";
+      credentials[provider] = requireCredentialFields(
+        provider,
+        String(args.identifier ?? ""),
+        String(args.secret ?? ""),
+      );
+      persistCredentials();
+      return null;
+    }
+    case "clear_provider_credentials": {
+      const provider = String(args.provider ?? "");
+      if (!PROVIDERS.some((item) => item.id === provider)) throw "Unsupported credential provider.";
+      delete credentials[provider];
+      persistCredentials();
+      return null;
+    }
+    case "search_remote":
+      return searchRemote(String(args.provider ?? ""), (args.query ?? {}) as { text: string; page: number; minWidth: number | null });
+    case "download_remote": {
+      const item = args.item as Record<string, unknown>;
+      const id = crypto.randomUUID();
+      const wallpaper = {
+        id,
+        kind: "image",
+        title: item.title,
+        path: item.fullUrl,
+        thumbPath: item.thumbUrl,
+        fileName: `${item.remoteId}.${item.format}`,
+        format: item.format,
+        fileSize: item.fileSize,
+        width: item.width,
+        height: item.height,
+        durationMs: null,
+        favorite: false,
+        origin: item.provider,
+        accentColor: null,
+        sourceId: item.remoteId,
+        sourceUrl: item.sourceUrl,
+        author: item.author,
+        license: item.license,
+        licenseUrl: item.licenseUrl,
+        creditText: item.creditText,
+        addedAt: Date.now(),
+      };
+      library = [wallpaper, ...library];
+      const handlerId = handlerCallbackIds.get("library-changed");
+      if (handlerId !== undefined) {
+        setTimeout(() => {
+          callbacks.get(handlerId)?.({ event: "library-changed", id: handlerId, payload: null });
+        }, 0);
+      }
+      return wallpaper;
+    }
+    case "list_library":
+      return library;
+    case "get_library_counts":
+      return { all: library.length, local: 0, downloaded: library.length, favorites: 0, live: 0 };
+    case "set_favorite": {
+      const id = String(args.id ?? "");
+      const item = library.find((entry) => entry.id === id);
+      if (item) item.favorite = Boolean(args.favorite);
+      return item ?? null;
+    }
+    case "remove_wallpaper":
+      library = library.filter((entry) => entry.id !== String(args.id ?? ""));
+      return null;
+    case "pick_import_files":
+    case "import_files":
+      return cmd === "pick_import_files" ? [] : { imported: [], skipped: [] };
+    case "open_external":
+      window.open(String(args.url ?? ""), "_blank", "noopener,noreferrer");
+      return null;
+    case "open_library_folder":
+    case "reveal_wallpaper":
+      return null;
+    case "set_static_wallpaper":
+      desktop = { mode: "static", staticWallpaperId: String(args.id ?? "") };
+      return { ...desktop, live: idleLive() };
+    case "get_desktop_state":
+      return { ...desktop, live: idleLive() };
+    case "set_live_wallpaper":
+      return { phase: "playing", wallpaperId: String(args.id ?? ""), title: "Live wallpaper", message: null };
+    case "pause_live":
+      return { phase: args.paused ? "paused_user" : "playing", wallpaperId: null, title: "Live wallpaper", message: null };
+    case "stop_live":
+      return idleLive();
+    default:
+      return null;
+  }
+}
+
+// Event handlers are registered via transformCallback; remember callback ids so
+// the mock can notify listeners after a download.
+const handlerCallbackIds = new Map<string, number>();
+
+export function installDevMock() {
+  const internals = {
+    metadata: {
+      currentWindow: { label: "main" },
+      currentWebview: { label: "main" },
+    },
+    plugins: {
+      path: { sep: "\\", delimiter: ";" },
+    },
+    invoke: (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "plugin:event|listen" && args?.event) {
+        handlerCallbackIds.set(String(args.event), Number(args.handler));
+      }
+      return invoke(cmd, args);
+    },
+    transformCallback: (callback: (payload: unknown) => void) => {
+      const id = nextCallback++;
+      callbacks.set(id, callback);
+      return id;
+    },
+    unregisterCallback: (id: number) => {
+      callbacks.delete(id);
+    },
+    convertFileSrc: (path: string) => path,
+  };
+  const target = window as unknown as Record<string, unknown>;
+  target.__TAURI_INTERNALS__ = internals;
+  target.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  console.info("[Wallpaper Studio] Browser demo mock installed (Tauri IPC is simulated).");
+}

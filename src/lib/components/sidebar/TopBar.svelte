@@ -94,6 +94,10 @@
     min-width: 0;
   }
 
+  .left {
+    flex: 1;
+  }
+
   h1 {
     margin: 0;
     font: 500 17px var(--font-display, sans-serif);

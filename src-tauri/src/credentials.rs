@@ -14,7 +14,21 @@ const MAX_IDENTIFIER_LEN: usize = 128;
 const MAX_SECRET_LEN: usize = 512;
 
 /// Providers that accept (or require) API credentials, in display order.
-pub const SUPPORTED_PROVIDERS: [&str; 5] = ["wallhaven", "danbooru", "e621", "gelbooru", "rule34"];
+pub const SUPPORTED_PROVIDERS: [&str; 8] = [
+    "wallhaven",
+    "unsplash",
+    "pixabay",
+    "danbooru",
+    "e621",
+    "yandere",
+    "gelbooru",
+    "rule34",
+];
+
+/// Providers that authenticate with the API key alone.
+pub fn is_key_only(provider: &str) -> bool {
+    matches!(provider, "wallhaven" | "unsplash" | "pixabay")
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Credential {
@@ -134,8 +148,7 @@ fn validate(provider: &str, identifier: &str, secret: &str) -> Result<(String, S
 }
 
 fn normalize_identifier(provider: &str, raw: &str) -> Result<String, String> {
-    // Wallhaven authenticates with the API key alone.
-    if provider == "wallhaven" {
+    if is_key_only(provider) {
         return Ok(String::new());
     }
     let id = raw.trim();
@@ -208,8 +221,11 @@ mod tests {
             statuses,
             vec![
                 provider("wallhaven", false),
+                provider("unsplash", false),
+                provider("pixabay", false),
                 provider("danbooru", false),
                 provider("e621", false),
+                provider("yandere", false),
                 provider("gelbooru", false),
                 provider("rule34", false),
             ]
@@ -258,7 +274,7 @@ mod tests {
 
     #[test]
     fn usernames_accept_letters_and_reject_bad_identifiers() {
-        for provider_id in ["danbooru", "e621"] {
+        for provider_id in ["danbooru", "e621", "yandere"] {
             let credentials = Credentials::in_memory();
             credentials.set(provider_id, "user_name-01", "key-1").unwrap();
             assert_eq!(credentials.get(provider_id).unwrap().identifier, "user_name-01");
@@ -295,12 +311,22 @@ mod tests {
     }
 
     #[test]
+    fn key_only_providers_store_empty_identifier() {
+        for provider_id in ["wallhaven", "unsplash", "pixabay"] {
+            let credentials = Credentials::in_memory();
+            credentials.set(provider_id, "ignored", "key-123").unwrap();
+            assert_eq!(credentials.get(provider_id).unwrap().identifier, "");
+            assert!(credentials.get(provider_id).is_some());
+        }
+    }
+
+    #[test]
     fn unsupported_provider_is_rejected() {
         let credentials = Credentials::in_memory();
-        let err = credentials.set("pexels", "user", "secret").unwrap_err();
+        let err = credentials.set("openverse", "user", "secret").unwrap_err();
         assert_eq!(err, "Unsupported credential provider.");
-        assert!(credentials.get("pexels").is_none());
-        let err = credentials.clear("pexels").unwrap_err();
+        assert!(credentials.get("openverse").is_none());
+        let err = credentials.clear("openverse").unwrap_err();
         assert_eq!(err, "Unsupported credential provider.");
     }
 

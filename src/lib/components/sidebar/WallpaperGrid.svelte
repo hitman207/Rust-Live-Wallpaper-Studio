@@ -44,6 +44,7 @@
       return `${d.results.length} results for “${d.text.trim()}”${total}`;
     }
     if (d.providerId === "wallhaven") return "Popular on Wallhaven — SFW only";
+    if (d.providerId === "all") return "Search all sources";
     if (activeNsfw) return `Search ${providerLabel(d.providerId)} — 18+ only`;
     return "";
   });
@@ -180,6 +181,7 @@
         <Thumb src={item.thumbUrl} alt={item.title} label={item.format} fit="cover" />
       </div>
       <div class="badges">
+        {#if store.discover.providerId === "all"}<Badge tone="accent">{providerLabel(item.provider)}</Badge>{/if}
         {#if item.width && item.height}<Badge>{item.width}×{item.height}</Badge>{/if}
         <Badge>{item.format}</Badge>
       </div>
@@ -246,8 +248,18 @@
           <button onclick={() => void store.search(true)}>Try again</button>
         </div>
       {/if}
+      {#if store.discover.partialError}
+        <div class="inline-error">
+          <span>{store.discover.partialError}</span>
+          <button onclick={() => void store.search(true)}>Try again</button>
+        </div>
+      {/if}
 
-      {#if store.discover.providerId === "wikimedia" && store.discover.text.trim() === ""}
+      {#if store.discover.providerId === "all" && store.discover.text.trim() === ""}
+        <div class="panel">
+          Search all sources — type a query to search every enabled source.
+        </div>
+      {:else if store.discover.providerId === "wikimedia" && store.discover.text.trim() === ""}
         <div class="panel">
           Search Wikimedia Commons — type a subject like “alpine lake” or “art nouveau poster”.
         </div>

@@ -214,7 +214,7 @@
     justify-content: center;
     gap: 12px;
     background:
-      radial-gradient(circle at 28% 24%, rgb(180 85 45 / 0.42), transparent 58%),
+      radial-gradient(circle at 28% 24%, color-mix(in srgb, var(--accent, #b4552d) 42%, transparent), transparent 58%),
       linear-gradient(135deg, #3a2b22, #191512 70%);
     color: #f4efe6;
   }

@@ -61,6 +61,7 @@ impl crate::providers::Provider for WallhavenProvider {
             name: "Wallhaven".to_string(),
             static_only: true,
             filters: vec!["minWidth".into(), "aspect".into(), "sort".into()],
+            requires_credentials: false,
         }
     }
 

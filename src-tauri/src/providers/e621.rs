@@ -115,6 +115,7 @@ impl crate::providers::Provider for E621Provider {
             static_only: true,
             // "aspect" is omitted: e621's ratio metatag is not a reliable match for 16x9/16x10/21x9.
             filters: vec!["nsfw".into(), "minWidth".into(), "sort".into()],
+            requires_credentials: true,
         }
     }
 
