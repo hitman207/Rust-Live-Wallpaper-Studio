@@ -65,6 +65,7 @@ impl crate::providers::Provider for Rule34Provider {
             name: "Rule34".to_string(),
             static_only: true,
             filters: vec!["nsfw".into(), "minWidth".into(), "sort".into()],
+            requires_credentials: true,
         }
     }
 

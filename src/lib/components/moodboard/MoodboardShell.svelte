@@ -1,6 +1,10 @@
 <script lang="ts">
   import { filterItems } from "../../library";
-  import { isNsfwProviderId, providerLabel } from "../../providers";
+  import {
+    isNsfwProviderId,
+    providerLabel,
+    providerSearchPlaceholder,
+  } from "../../providers";
   import { store } from "../../store.svelte";
   import type { LibraryFilter } from "../../types";
   import Inspector from "../shared/Inspector.svelte";
@@ -90,7 +94,11 @@
         <h2>
           {store.discover.searched && store.discover.text.trim()
             ? `For “${store.discover.text}”`
-            : "Popular right now"}
+            : store.discover.providerId === "wallhaven"
+              ? "Popular right now"
+              : store.discover.providerId === "all"
+                ? "Search all sources"
+                : `Search ${providerLabel(store.discover.providerId)}`}
         </h2>
         <span class="muted">
           {store.discover.results.length} results{#if store.discover.total !== null}
@@ -108,7 +116,7 @@
           <input
             bind:value={store.discover.text}
             aria-label="Refine search"
-            placeholder="Search wallpapers…"
+            placeholder={providerSearchPlaceholder(store.discover.providerId, store.providers)}
           />
           <button type="submit">Search</button>
         </form>
@@ -121,12 +129,26 @@
           <button onclick={() => void store.search(true)}>Try again</button>
         </div>
       {/if}
+      {#if store.discover.partialError}
+        <div class="notice error">
+          <span>{store.discover.partialError}</span>
+          <button onclick={() => void store.search(true)}>Try again</button>
+        </div>
+      {/if}
 
-      {#if store.discover.providerId === "wikimedia" && !store.discover.text.trim()}
+      {#if store.discover.providerId === "all" && !store.discover.text.trim()}
+        <div class="notice">
+          Search all sources — press Ctrl K or type a query to search every enabled source.
+        </div>
+      {:else if store.discover.providerId === "wikimedia" && !store.discover.text.trim()}
         <div class="notice">Search Wikimedia Commons — press Ctrl K and type a subject.</div>
       {:else if isNsfwProviderId(store.discover.providerId, store.providers) && !store.discover.text.trim()}
         <div class="notice">
           Search {providerLabel(store.discover.providerId)} — 18+ only sources.
+        </div>
+      {:else if store.discover.providerId !== "wallhaven" && !store.discover.text.trim()}
+        <div class="notice">
+          Search {providerLabel(store.discover.providerId)} — press Ctrl K and type a query.
         </div>
       {:else}
         <Mosaic
@@ -379,7 +401,7 @@
 
   .settings-card {
     width: 100%;
-    max-width: 820px;
+    max-width: 760px;
     margin: 0 auto;
     padding: 8px 0;
     border: 1px solid var(--border, #e0d6c6);

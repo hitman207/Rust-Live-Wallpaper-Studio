@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { store } from "./lib/store.svelte";
-  import DarkroomShell from "./lib/components/darkroom/DarkroomShell.svelte";
   import MoodboardShell from "./lib/components/moodboard/MoodboardShell.svelte";
+  import SidebarShell from "./lib/components/sidebar/SidebarShell.svelte";
   import Toasts from "./lib/components/shared/Toasts.svelte";
   import ConfirmDialog from "./lib/components/shared/ConfirmDialog.svelte";
   import DropOverlay from "./lib/components/shared/DropOverlay.svelte";
@@ -24,10 +24,10 @@
     <h1>Wallpaper Studio</h1>
     <p>Loading your library…</p>
   </main>
-{:else if store.settings.appearance === "moodboard"}
-  <MoodboardShell />
+{:else if store.settings.layout === "sidebar"}
+  <SidebarShell />
 {:else}
-  <DarkroomShell />
+  <MoodboardShell />
 {/if}
 
 <Toasts />

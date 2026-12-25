@@ -5,7 +5,13 @@
   let { compact = false }: { compact?: boolean } = $props();
 
   const provider = $derived(store.providers.find((p) => p.id === store.discover.providerId));
-  const supports = (filter: string) => provider?.filters.includes(filter) ?? true;
+  const supports = (filter: string) => {
+    if (store.discover.providerId === "all") {
+      const visible = store.visibleProviders;
+      return visible.length === 0 || visible.every((p) => p.filters.includes(filter));
+    }
+    return provider?.filters.includes(filter) ?? true;
+  };
 
   const widths = [
     { value: null, label: "Any" },

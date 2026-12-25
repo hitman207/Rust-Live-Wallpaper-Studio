@@ -1,34 +1,32 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api } from "../../api";
   import {
     CREDENTIAL_PROVIDERS,
     credentialIdentifier,
-    credentialStatusDefaults,
-    credentialStatusMap,
     type CredentialProviderDef,
   } from "../../credentials";
   import { store } from "../../store.svelte";
-  import type { Appearance } from "../../types";
+  import { ACCENTS, LAYOUTS, THEMES, accentFor, themeFor } from "../../themes";
+  import type { Accent } from "../../types";
 
   let { variant = "embedded" }: { variant?: "embedded" } = $props();
 
-  let credentialStatus = $state<Record<string, boolean>>(credentialStatusDefaults());
+  const activeAccent = $derived(
+    store.settings.accent ?? themeFor(store.settings.appearance).defaultAccent,
+  );
+  const accentSwatch = (id: Accent) => accentFor(id).swatch;
+
   let credentialErrors = $state<Record<string, string | null>>({});
   let credentialBusy = $state<Record<string, "save" | "clear" | null>>({});
-  let statusError = $state<string | null>(null);
 
-  async function refreshCredentialStatus() {
-    try {
-      credentialStatus = credentialStatusMap(await api.getCredentialStatus());
-      statusError = null;
-    } catch (error) {
-      statusError = String(error);
-    }
+  const NSFW_PROVIDERS = new Set(["danbooru", "e621", "yandere", "gelbooru", "rule34"]);
+
+  function isNsfw(provider: string): boolean {
+    return NSFW_PROVIDERS.has(provider);
   }
 
   function isConfigured(provider: string): boolean {
-    return credentialStatus[provider] ?? false;
+    return store.credentialStatus[provider] ?? false;
   }
 
   function isBusy(provider: string): boolean {
@@ -44,9 +42,8 @@
     credentialBusy[provider] = "save";
     credentialErrors[provider] = null;
     try {
-      await api.setProviderCredentials(provider, identifier, secret);
+      await store.saveCredentials(provider, identifier, secret);
       form.reset();
-      await refreshCredentialStatus();
     } catch (error) {
       credentialErrors[provider] = String(error);
     } finally {
@@ -59,9 +56,8 @@
     credentialBusy[provider] = "clear";
     credentialErrors[provider] = null;
     try {
-      await api.clearProviderCredentials(provider);
+      await store.clearCredentials(provider);
       form.reset();
-      await refreshCredentialStatus();
     } catch (error) {
       credentialErrors[provider] = String(error);
     } finally {
@@ -70,7 +66,7 @@
   }
 
   onMount(() => {
-    void refreshCredentialStatus();
+    void store.refreshCredentialStatus();
   });
 </script>
 
@@ -78,19 +74,53 @@
   <section>
     <h2>Appearance</h2>
     <p class="muted">Switch instantly without interrupting live playback.</p>
-    <div class="cards">
-      {#each [{ id: "darkroom", title: "Darkroom", subtitle: "Dark, focused workspace" }, { id: "moodboard", title: "Moodboard", subtitle: "Warm, editorial canvas" }] as option}
+    <div class="cards" role="group" aria-label="Theme">
+      {#each THEMES as theme (theme.id)}
         <button
           class="preview"
-          data-appearance={option.id}
-          aria-pressed={store.settings.appearance === option.id}
-          onclick={() => void store.updateSettings({ appearance: option.id as Appearance })}
+          data-appearance={theme.id}
+          aria-pressed={store.settings.appearance === theme.id}
+          onclick={() => void store.updateSettings({ appearance: theme.id })}
         >
-          <span class="swatch"></span>
-          <strong>{option.title}</strong>
-          <span class="muted">{option.subtitle}</span>
+          <span class="swatch" style:background={theme.swatch}>
+            <span class="swatch-dot" style:background={accentSwatch(theme.defaultAccent)}></span>
+          </span>
+          <strong>{theme.title}</strong>
+          <span class="muted">{theme.subtitle}</span>
         </button>
       {/each}
+    </div>
+    <div class="option-row">
+      <span class="label">ACCENT COLOUR</span>
+      <div class="accents" role="group" aria-label="Accent colour">
+        {#each ACCENTS as accent (accent.id)}
+          <button
+            class="accent"
+            aria-pressed={activeAccent === accent.id}
+            title={accent.name}
+            onclick={() => void store.updateSettings({ accent: accent.id })}
+          >
+            <span class="accent-swatch" style:background={accent.swatch}></span>
+            <span>{accent.name}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
+    <div class="option-row">
+      <span class="label">UI LAYOUT</span>
+      <div class="cards layout-cards" role="group" aria-label="UI layout">
+        {#each LAYOUTS as layout (layout.id)}
+          <button
+            class="preview"
+            data-layout={layout.id}
+            aria-pressed={store.settings.layout === layout.id}
+            onclick={() => void store.updateSettings({ layout: layout.id })}
+          >
+            <strong>{layout.title}</strong>
+            <span class="muted">{layout.subtitle}</span>
+          </button>
+        {/each}
+      </div>
     </div>
   </section>
 
@@ -126,19 +156,20 @@
       <span>Enable adult content sources (18+ only)</span>
     </label>
     <p class="muted">
-      Enables explicit NSFW search sources. Off by default. Some sources need API credentials,
-      configured below; Danbooru also works keyless.
+      Enabling requires the 18+ toggle AND saved API credentials for each NSFW source shown in
+      Discover. Off by default.
     </p>
   </section>
 
   <section>
     <h2>API credentials</h2>
     <p class="muted">
-      Keys are stored in Windows Credential Manager and are never shown again. Optional providers
-      can be left blank for keyless access.
+      Keys are stored in Windows Credential Manager and are never shown again. Required keys are
+      needed to enable their source (Unsplash, Pixabay, and all NSFW sources); Wallhaven's key is
+      optional and keyless SFW search still works.
     </p>
-    {#if statusError}
-      <p class="error" role="alert">Could not load credential status: {statusError}</p>
+    {#if store.credentialStatusError}
+      <p class="error" role="alert">Could not load credential status: {store.credentialStatusError}</p>
     {/if}
     <div class="credentials">
       {#each CREDENTIAL_PROVIDERS as def (def.provider)}
@@ -151,9 +182,15 @@
         >
           <div class="credential-head">
             <strong>{def.name}</strong>
-            <span class={{ status: true, configured: isConfigured(def.provider) }}>
-              {isConfigured(def.provider) ? "Configured" : "Not configured"}
-            </span>
+            <div class="badges">
+              {#if isNsfw(def.provider)}
+                <span class="status nsfw">18+</span>
+              {/if}
+              <span class="status">{def.required ? "Required" : "Optional"}</span>
+              <span class={{ status: true, configured: isConfigured(def.provider) }}>
+                {isConfigured(def.provider) ? "Configured" : "Not configured"}
+              </span>
+            </div>
           </div>
           <p class="muted">{def.hint}</p>
           <div class="fields">
@@ -227,7 +264,9 @@
     <h2>About</h2>
     <p>Version {store.appInfo?.version ?? "0.1.0"}</p>
     <p class="muted">
-      Wallpapers from Wallhaven and Wikimedia Commons keep their source and license information.
+      Wallpapers from Wallhaven, Wikimedia Commons, NASA, Cleveland Museum of Art, Unsplash, and
+      Pixabay keep their source and license information. Downloaded NSFW items also keep their
+      origin.
     </p>
   </section>
 </div>
@@ -239,6 +278,7 @@
     gap: 20px;
     padding: 20px 24px;
     max-width: 760px;
+    margin: 0 auto;
   }
   section {
     border-bottom: 1px solid var(--border, #262c35);
@@ -253,15 +293,16 @@
     font-size: 12px;
   }
   .cards {
-    display: flex;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
     margin-top: 12px;
   }
   .preview {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    min-width: 200px;
+    min-width: 0;
     padding: 12px;
     text-align: left;
     border-radius: var(--radius, 8px);
@@ -273,13 +314,68 @@
   .preview[aria-pressed="true"] {
     border-color: var(--accent, #e6b450);
   }
-  .swatch {
-    height: 44px;
-    border-radius: 6px;
-    background: linear-gradient(135deg, #0e1013, #2b313b);
+  .preview strong {
+    font-size: 13px;
   }
-  .preview[data-appearance="moodboard"] .swatch {
-    background: linear-gradient(135deg, #f4efe6, #d9c9b2);
+  .preview .muted {
+    font-size: 11px;
+  }
+  .swatch {
+    position: relative;
+    height: 44px;
+    margin-bottom: 4px;
+    border-radius: 6px;
+    border: 1px solid rgb(128 128 128 / 0.25);
+  }
+  .swatch-dot {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgb(255 255 255 / 0.55);
+  }
+  .option-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .layout-cards {
+    margin-top: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .label {
+    font: 600 10px/1 var(--font-mono, monospace);
+    letter-spacing: 0.12em;
+    color: var(--text-muted, #8d97a5);
+  }
+  .accents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .accent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #262c35);
+    background: var(--surface-2, #1c2027);
+    color: var(--text, #e8ebef);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .accent[aria-pressed="true"] {
+    border-color: var(--accent, #e6b450);
+    box-shadow: inset 0 0 0 1px var(--accent, #e6b450);
+  }
+  .accent-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
   }
   .switch {
     display: flex;
@@ -325,6 +421,13 @@
     justify-content: space-between;
     gap: 12px;
   }
+  .badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
   .credential .muted {
     margin: 0;
   }
@@ -340,6 +443,10 @@
   .status.configured {
     border-color: var(--success, #62c08a);
     color: var(--success, #62c08a);
+  }
+  .status.nsfw {
+    border-color: var(--danger, #e5665c);
+    color: var(--danger, #e5665c);
   }
   .fields {
     display: grid;

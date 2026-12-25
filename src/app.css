@@ -16,3 +16,169 @@ body,
   margin: 0;
   overflow: hidden;
 }
+
+/* Appearance themes. Every layout reads these colour and font tokens. */
+:root[data-appearance="darkroom"],
+:root[data-appearance="moodboard"],
+:root[data-appearance="moodboard-dark"],
+:root[data-appearance="midnight"],
+:root[data-appearance="sage"],
+:root[data-appearance="blush"] {
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-mono: Consolas, monospace;
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root[data-appearance="darkroom"] {
+  color-scheme: dark;
+  --bg: #0e1013;
+  --surface: #15181d;
+  --surface-2: #1c2027;
+  --border: #262c35;
+  --chip: #1f252e;
+  --text: #e8ebef;
+  --text-muted: #8d97a5;
+  --accent: #e6b450;
+  --accent-contrast: #14110a;
+  --danger: #e5665c;
+  --success: #62c08a;
+  --shadow: 0 18px 44px rgb(0 0 0 / 0.45);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+:root[data-appearance="moodboard"] {
+  color-scheme: light;
+  --bg: #f4efe6;
+  --surface: #fbf8f2;
+  --surface-2: #efe8dc;
+  --border: #e0d6c6;
+  --chip: #ece3d5;
+  --text: #2a2520;
+  --text-muted: #7b6f62;
+  --accent: #b4552d;
+  --accent-contrast: #fff8f0;
+  --danger: #b23a2e;
+  --success: #3f7d54;
+  --shadow: 0 18px 44px rgb(74 52 30 / 0.14);
+  --scrim: rgb(42 37 32 / 0.28);
+}
+
+:root[data-appearance="moodboard-dark"] {
+  color-scheme: dark;
+  --bg: #1a1613;
+  --surface: #24201b;
+  --surface-2: #2d2822;
+  --border: #3d342c;
+  --chip: #322b24;
+  --text: #f4eee4;
+  --text-muted: #b3a696;
+  --accent: #d9784c;
+  --accent-contrast: #1a120c;
+  --danger: #ea8a7c;
+  --success: #7fbf93;
+  --shadow: 0 18px 44px rgb(0 0 0 / 0.5);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+:root[data-appearance="midnight"] {
+  color-scheme: dark;
+  --bg: #0d1220;
+  --surface: #151d31;
+  --surface-2: #1c2740;
+  --border: #2a3754;
+  --chip: #1f2b46;
+  --text: #e8eefb;
+  --text-muted: #97a6c4;
+  --accent: #6aaad0;
+  --accent-contrast: #08141c;
+  --danger: #f08a86;
+  --success: #6fd0a0;
+  --shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+:root[data-appearance="sage"] {
+  color-scheme: light;
+  --bg: #eef1e8;
+  --surface: #f8faf4;
+  --surface-2: #e5ebdd;
+  --border: #cfd9c4;
+  --chip: #e2e9d8;
+  --text: #222a20;
+  --text-muted: #5f6e59;
+  --accent: #4f7a4f;
+  --accent-contrast: #f7fbf4;
+  --danger: #a8382c;
+  --success: #3f7d54;
+  --shadow: 0 18px 44px rgb(40 58 36 / 0.14);
+  --scrim: rgb(28 36 26 / 0.28);
+}
+
+:root[data-appearance="blush"] {
+  color-scheme: light;
+  --bg: #f7eee9;
+  --surface: #fffaf7;
+  --surface-2: #f0e2da;
+  --border: #e6d0c5;
+  --chip: #eeddd4;
+  --text: #2e2320;
+  --text-muted: #806a61;
+  --accent: #a84a5b;
+  --accent-contrast: #fff8f5;
+  --danger: #b23a2e;
+  --success: #3f7d54;
+  --shadow: 0 18px 44px rgb(92 52 38 / 0.14);
+  --scrim: rgb(48 30 26 / 0.28);
+}
+
+/* Accent overrides apply on top of any theme; dark schemes use lighter tones. */
+:root[data-accent="terracotta"] {
+  --accent: #b4552d;
+  --accent-contrast: #fff8f0;
+}
+:root[data-accent="amber"] {
+  --accent: #8f6210;
+  --accent-contrast: #fff8f0;
+}
+:root[data-accent="forest"] {
+  --accent: #4f7a4f;
+  --accent-contrast: #f7fbf4;
+}
+:root[data-accent="ocean"] {
+  --accent: #2f6f92;
+  --accent-contrast: #f5fbff;
+}
+:root[data-accent="plum"] {
+  --accent: #7a4b7c;
+  --accent-contrast: #fdf7fd;
+}
+:root[data-accent="rose"] {
+  --accent: #a84a5b;
+  --accent-contrast: #fff7f7;
+}
+
+:root[data-scheme="dark"][data-accent="terracotta"] {
+  --accent: #d9784c;
+  --accent-contrast: #1a120c;
+}
+:root[data-scheme="dark"][data-accent="amber"] {
+  --accent: #e6b450;
+  --accent-contrast: #14110a;
+}
+:root[data-scheme="dark"][data-accent="forest"] {
+  --accent: #8cc08a;
+  --accent-contrast: #101a11;
+}
+:root[data-scheme="dark"][data-accent="ocean"] {
+  --accent: #6aaad0;
+  --accent-contrast: #08141c;
+}
+:root[data-scheme="dark"][data-accent="plum"] {
+  --accent: #c08ec2;
+  --accent-contrast: #1a0f1c;
+}
+:root[data-scheme="dark"][data-accent="rose"] {
+  --accent: #e08a99;
+  --accent-contrast: #1f0d12;
+}

@@ -25,7 +25,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::Appearance;
+    use crate::models::{Accent, Appearance, Layout};
 
     #[test]
     fn settings_defaults_and_roundtrip() {
@@ -33,10 +33,12 @@ mod tests {
         assert_eq!(Settings::load(&db).unwrap(), Settings::default());
 
         let changed = Settings {
-            appearance: Appearance::Moodboard,
+            appearance: Appearance::MoodboardDark,
             pause_on_fullscreen: false,
             pause_on_battery: true,
             nsfw_enabled: true,
+            accent: Some(Accent::Ocean),
+            layout: Layout::Sidebar,
         };
         changed.save(&db).unwrap();
         assert_eq!(Settings::load(&db).unwrap(), changed);
@@ -45,6 +47,8 @@ mod tests {
         db.set_meta(KEY, old).unwrap();
         let loaded = Settings::load(&db).unwrap();
         assert!(!loaded.nsfw_enabled);
+        assert_eq!(loaded.accent, None);
+        assert_eq!(loaded.layout, Layout::Moodboard);
         assert_eq!(loaded.appearance, Appearance::Moodboard);
 
         let bad = r#"{"appearance":"neon","pauseOnFullscreen":true,"pauseOnBattery":false}"#;

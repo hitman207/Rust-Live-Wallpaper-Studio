@@ -1,7 +1,9 @@
 import { api, events, remoteKey } from "./api";
+import { credentialStatusDefaults, credentialStatusMap } from "./credentials";
 import { countsOf } from "./library";
 import { moodQuery, type Mood } from "./mood";
-import { isNsfwProviderId, isProviderVisible } from "./providers";
+import { ALL_SOURCES_ID, isNsfwProviderId, isProviderVisible, providerLabel } from "./providers";
+import { isAccent, isAppearance, isLayout, themeFor } from "./themes";
 import type {
   AppInfo,
   AspectFilter,
@@ -14,6 +16,7 @@ import type {
   ProviderInfo,
   RemoteWallpaper,
   Route,
+  SearchPage,
   SearchQuery,
   Settings,
   SortOrder,
@@ -30,6 +33,13 @@ const idleLive = (): LiveStatus => ({
 
 let toastId = 1;
 
+type SourceState = {
+  page: number;
+  hasMore: boolean;
+  error: string | null;
+  total: number | null;
+};
+
 type DiscoverState = {
   providerId: string;
   text: string;
@@ -43,13 +53,28 @@ type DiscoverState = {
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
+  partialError: string | null;
+  sourceStates: Record<string, SourceState>;
   searched: boolean;
 };
+
+function interleave<T>(lists: T[][]): T[] {
+  const merged: T[] = [];
+  const longest = lists.reduce((max, list) => Math.max(max, list.length), 0);
+  for (let index = 0; index < longest; index++) {
+    for (const list of lists) {
+      if (index < list.length) merged.push(list[index]);
+    }
+  }
+  return merged;
+}
 
 class AppStore {
   appInfo = $state<AppInfo | null>(null);
   settings = $state<Settings>({
     appearance: "darkroom",
+    accent: null,
+    layout: "moodboard",
     pauseOnFullscreen: true,
     pauseOnBattery: false,
     nsfwEnabled: false,
@@ -80,19 +105,30 @@ class AppStore {
     loading: false,
     loadingMore: false,
     error: null,
+    partialError: null,
+    sourceStates: {},
     searched: false,
   });
   toasts = $state<Toast[]>([]);
   confirm = $state<ConfirmState | null>(null);
   providers = $state<ProviderInfo[]>([]);
+  credentialStatus = $state<Record<string, boolean>>({ ...credentialStatusDefaults() });
+  credentialStatusError = $state<string | null>(null);
   initialized = $state(false);
   discoverToken = 0;
   settingsRequest = 0;
+  allSourcesKey = "";
 
   get visibleProviders(): ProviderInfo[] {
     return this.providers.filter((provider) =>
-      isProviderVisible(provider, this.settings.nsfwEnabled),
+      isProviderVisible(provider, this.settings.nsfwEnabled, this.credentialStatus),
     );
+  }
+
+  isProviderVisibleById(id: string): boolean {
+    const provider = this.providers.find((item) => item.id === id);
+    if (!provider) return this.settings.nsfwEnabled || !isNsfwProviderId(id, this.providers);
+    return isProviderVisible(provider, this.settings.nsfwEnabled, this.credentialStatus);
   }
 
   get visibleItems(): Wallpaper[] {
@@ -128,17 +164,24 @@ class AppStore {
   }
 
   applySettingsLocal(settings: Settings) {
-    this.settings = { ...settings, nsfwEnabled: settings.nsfwEnabled ?? false };
+    const appearance = isAppearance(settings.appearance) ? settings.appearance : "darkroom";
+    const accent = isAccent(settings.accent) ? settings.accent : null;
+    const layout = isLayout(settings.layout) ? settings.layout : "moodboard";
+    this.settings = { ...settings, appearance, accent, layout, nsfwEnabled: settings.nsfwEnabled ?? false };
     if (typeof document !== "undefined") {
-      document.documentElement.dataset.appearance = this.settings.appearance;
+      const root = document.documentElement;
+      root.dataset.appearance = appearance;
+      root.dataset.scheme = themeFor(appearance).scheme;
+      if (accent) root.dataset.accent = accent;
+      else delete root.dataset.accent;
     }
-    this.enforceNsfwGate();
+    this.enforceVisibilityGate();
   }
 
-  enforceNsfwGate() {
-    if (this.settings.nsfwEnabled) return;
+  enforceVisibilityGate() {
     let fallback = false;
-    if (isNsfwProviderId(this.discover.providerId, this.providers)) {
+    const d = this.discover;
+    if (d.providerId !== ALL_SOURCES_ID && !this.isProviderVisibleById(d.providerId)) {
       this.resetDiscover("wallhaven");
       fallback = true;
     }
@@ -146,11 +189,36 @@ class AppStore {
       this.selectedId !== null &&
       !this.visibleItems.some((item) => item.id === this.selectedId);
     const hiddenRemote =
-      this.remotePreview !== null &&
-      isNsfwProviderId(this.remotePreview.provider, this.providers);
-    if (hiddenSelection || hiddenRemote) this.clearSelection();
+      this.remotePreview !== null && !this.isProviderVisibleById(this.remotePreview.provider);
+    if (hiddenSelection) this.selectedId = null;
+    if (hiddenRemote) this.remotePreview = null;
+    if (hiddenSelection || hiddenRemote) this.previewOpen = false;
     if (this.confirm && !this.visibleItems.some((item) => item.id === this.confirm!.id)) {
       this.confirm = null;
+    }
+    if (d.providerId === ALL_SOURCES_ID) {
+      const visibleKey = this.visibleProviders.map((provider) => provider.id).join(",");
+      const active =
+        d.searched ||
+        d.loading ||
+        d.loadingMore ||
+        d.results.length > 0 ||
+        Object.keys(d.sourceStates).length > 0;
+      if (active && this.allSourcesKey !== visibleKey) {
+        this.discoverToken++;
+        d.results = [];
+        d.page = 1;
+        d.hasMore = false;
+        d.total = null;
+        d.loading = false;
+        d.loadingMore = false;
+        d.error = null;
+        d.partialError = null;
+        d.searched = false;
+        d.sourceStates = {};
+        this.allSourcesKey = "";
+        void this.search(true);
+      }
     }
     if (fallback && this.initialized) void this.search(true);
   }
@@ -187,7 +255,8 @@ class AppStore {
       this.applySettingsLocal(await api.getSettings());
       this.appInfo = await api.getAppInfo();
       this.providers = await api.getProviders();
-      this.enforceNsfwGate();
+      await this.refreshCredentialStatus();
+      this.enforceVisibilityGate();
       await this.refreshLibrary();
       await this.refreshDesktop();
       await this.initDiscover();
@@ -227,6 +296,27 @@ class AppStore {
         this.toast(String(error), "error");
       }
     }
+  }
+
+  async refreshCredentialStatus() {
+    try {
+      this.credentialStatus = credentialStatusMap(await api.getCredentialStatus());
+      this.credentialStatusError = null;
+    } catch (error) {
+      this.credentialStatusError = String(error);
+    }
+  }
+
+  async saveCredentials(provider: string, identifier: string, secret: string) {
+    await api.setProviderCredentials(provider, identifier, secret);
+    await this.refreshCredentialStatus();
+    this.enforceVisibilityGate();
+  }
+
+  async clearCredentials(provider: string) {
+    await api.clearProviderCredentials(provider);
+    await this.refreshCredentialStatus();
+    this.enforceVisibilityGate();
   }
 
   async importViaPicker() {
@@ -337,7 +427,7 @@ class AppStore {
   }
 
   selectRemote(item: RemoteWallpaper) {
-    if (!this.settings.nsfwEnabled && isNsfwProviderId(item.provider, this.providers)) return;
+    if (!this.isProviderVisibleById(item.provider)) return;
     this.remotePreview = item;
     this.selectedId = null;
     this.previewOpen = false;
@@ -359,6 +449,7 @@ class AppStore {
 
   resetDiscover(id: string) {
     this.discoverToken++;
+    this.allSourcesKey = "";
     const d = this.discover;
     d.providerId = id;
     d.text = "";
@@ -369,11 +460,13 @@ class AppStore {
     d.loading = false;
     d.loadingMore = false;
     d.error = null;
+    d.partialError = null;
+    d.sourceStates = {};
     d.searched = false;
   }
 
   async setProvider(id: string) {
-    if (!this.settings.nsfwEnabled && isNsfwProviderId(id, this.providers)) return;
+    if (id !== ALL_SOURCES_ID && !this.isProviderVisibleById(id)) return;
     this.resetDiscover(id);
     if (id === "wallhaven") await this.search(true);
   }
@@ -381,12 +474,19 @@ class AppStore {
   async search(reset = true) {
     const d = this.discover;
     const providerId = d.providerId;
-    if (!this.settings.nsfwEnabled && isNsfwProviderId(providerId, this.providers)) return;
+    if (providerId === ALL_SOURCES_ID) {
+      await this.searchAll(reset);
+      return;
+    }
+    if (!this.isProviderVisibleById(providerId)) return;
     const token = ++this.discoverToken;
+    this.allSourcesKey = "";
     const nextPage = reset ? 1 : d.page + 1;
     if (reset) {
       d.page = 1;
       d.results = [];
+      d.sourceStates = {};
+      d.partialError = null;
     }
     const query: SearchQuery = {
       text: d.text,
@@ -420,6 +520,147 @@ class AppStore {
     }
   }
 
+  async searchAll(reset: boolean) {
+    const d = this.discover;
+    if (reset && d.text.trim() === "") {
+      this.resetDiscover(ALL_SOURCES_ID);
+      return;
+    }
+    const token = ++this.discoverToken;
+    const snapshot = this.visibleProviders;
+    const visibleIds = snapshot.map((provider) => provider.id);
+    const allSupport = (filter: string) =>
+      snapshot.length === 0 || snapshot.every((provider) => provider.filters.includes(filter));
+    const aspect = allSupport("aspect") ? d.aspect : "any";
+    const sort = allSupport("sort") ? d.sort : "relevance";
+    const previousStates = d.sourceStates;
+    const requests = snapshot
+      .map((provider) => {
+        if (reset) return { provider, page: 1 };
+        const state = previousStates[provider.id];
+        if (!state || !state.hasMore) return null;
+        return { provider, page: state.page + 1 };
+      })
+      .filter((request): request is { provider: ProviderInfo; page: number } => request !== null);
+    this.allSourcesKey = visibleIds.join(",");
+    if (reset) {
+      d.page = 1;
+      d.results = [];
+      d.sourceStates = {};
+      d.error = null;
+      d.partialError = null;
+      d.searched = false;
+      d.hasMore = false;
+      d.total = null;
+      d.loading = true;
+      d.loadingMore = false;
+    } else {
+      d.loadingMore = true;
+    }
+    if (requests.length === 0) {
+      if (token === this.discoverToken) {
+        d.loading = false;
+        d.loadingMore = false;
+        if (snapshot.length === 0) {
+          d.error = "No sources are available.";
+          d.partialError = null;
+        } else if (reset) {
+          d.error = null;
+          d.partialError = null;
+          d.hasMore = false;
+          d.total = null;
+          d.searched = true;
+        }
+      }
+      return;
+    }
+    if (!reset) d.error = null;
+    try {
+      const settled = await Promise.allSettled(
+        requests.map(async ({ provider, page }) =>
+          api.searchRemote(provider.id, {
+            text: d.text,
+            page,
+            minWidth: d.minWidth,
+            aspect,
+            sort,
+          }),
+        ),
+      );
+      if (token !== this.discoverToken) return;
+      const nameOf = (provider: ProviderInfo) => provider.name || providerLabel(provider.id);
+      const nextStates: Record<string, SourceState> = reset ? {} : { ...previousStates };
+      const successes: { provider: ProviderInfo; page: SearchPage }[] = [];
+      const failures: { provider: ProviderInfo; error: string }[] = [];
+      requests.forEach((request, index) => {
+        const outcome = settled[index];
+        const previous = reset ? undefined : previousStates[request.provider.id];
+        if (outcome.status === "fulfilled") {
+          nextStates[request.provider.id] = {
+            page: outcome.value.page,
+            hasMore: outcome.value.hasMore,
+            error: null,
+            total: outcome.value.total,
+          };
+          successes.push({ provider: request.provider, page: outcome.value });
+        } else {
+          const error = String(outcome.reason);
+          nextStates[request.provider.id] = {
+            page: previous?.page ?? 0,
+            hasMore: previous?.hasMore ?? false,
+            error,
+            total: previous?.total ?? null,
+          };
+          failures.push({ provider: request.provider, error });
+        }
+      });
+      d.sourceStates = nextStates;
+      const failureSummary = failures
+        .map((failure) => `${nameOf(failure.provider)} — ${failure.error}`)
+        .join("; ");
+      if (successes.length > 0) {
+        const incoming = interleave(successes.map((success) => success.page.items));
+        const known = new Set(
+          reset ? [] : d.results.map((item) => remoteKey(item.provider, item.remoteId)),
+        );
+        const merged = reset ? [] : [...d.results];
+        for (const item of incoming) {
+          const key = remoteKey(item.provider, item.remoteId);
+          if (known.has(key)) continue;
+          known.add(key);
+          merged.push(item);
+        }
+        d.results = merged;
+        d.page = Math.max(1, ...successes.map((success) => success.page.page));
+        d.hasMore = visibleIds.some((id) => nextStates[id]?.hasMore === true);
+        const totals = Object.values(nextStates)
+          .map((state) => state.total)
+          .filter((total): total is number => total !== null);
+        d.total = totals.length > 0 ? totals.reduce((sum, total) => sum + total, 0) : null;
+        d.searched = true;
+        d.error = null;
+        d.partialError = failures.length > 0 ? `Some sources failed: ${failureSummary}` : null;
+      } else {
+        d.partialError = null;
+        if (reset || d.results.length === 0) {
+          if (reset) d.results = [];
+          d.page = reset ? 1 : d.page;
+          d.hasMore = false;
+          d.total = reset ? null : d.total;
+          d.error = failureSummary;
+        } else {
+          d.error = null;
+          d.partialError = `Some sources failed: ${failureSummary}`;
+        }
+      }
+    } finally {
+      if (token === this.discoverToken) {
+        d.loading = false;
+        d.loadingMore = false;
+      }
+    }
+  }
+
   async initDiscover() {
     if (this.discover.providerId === "wallhaven") await this.search(true);
   }
@@ -437,7 +678,7 @@ class AppStore {
   }
 
   async startDownload(item: RemoteWallpaper) {
-    if (!this.settings.nsfwEnabled && isNsfwProviderId(item.provider, this.providers)) return;
+    if (!this.isProviderVisibleById(item.provider)) return;
     const key = remoteKey(item.provider, item.remoteId);
     const state = this.downloads[key]?.state;
     if (state === "queued" || state === "downloading") return;

@@ -103,6 +103,10 @@
           />
         </div>
 
+        {#if mode === "remote" && !("id" in item) && store.discover.providerId === "all"}
+          <span class="source">{providerLabel(item.provider)}</span>
+        {/if}
+
         <div class="caption">
           <span class="title">{item.title}</span>
           <span class="sub">
@@ -222,6 +226,26 @@
   .card:hover .caption,
   .card:focus-within .caption {
     opacity: 1;
+  }
+
+  .source {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 2;
+    max-width: calc(100% - 64px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgb(30 22 16 / 0.78);
+    color: #fff8f0;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    pointer-events: none;
   }
 
   .title {

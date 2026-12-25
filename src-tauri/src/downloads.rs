@@ -50,6 +50,10 @@ fn validate(item: &RemoteWallpaper, hosts: &AllowedHosts) -> Result<Origin, Stri
     let origin = match item.provider.as_str() {
         "wallhaven" => Origin::Wallhaven,
         "wikimedia" => Origin::Wikimedia,
+        "nasa" => Origin::Nasa,
+        "cleveland" => Origin::Cleveland,
+        "unsplash" => Origin::Unsplash,
+        "pixabay" => Origin::Pixabay,
         "danbooru" => Origin::Danbooru,
         "e621" => Origin::E621,
         "yandere" => Origin::Yandere,
@@ -777,6 +781,78 @@ mod tests {
             nsfw.full_url = "https://evil.example/x.jpg".into();
             assert!(validate(&nsfw, &AllowedHosts::Providers).is_err());
         }
+    }
+
+    #[test]
+    fn validation_maps_new_sfw_providers_and_rejects_foreign_hosts() {
+        for (provider, origin, full_url, thumb_url) in [
+            (
+                "nasa",
+                Origin::Nasa,
+                "https://images-assets.nasa.gov/image/PIA14417/PIA14417~orig.jpg",
+                "https://images-assets.nasa.gov/image/PIA14417/PIA14417~thumb.jpg",
+            ),
+            (
+                "cleveland",
+                Origin::Cleveland,
+                "https://openaccess-cdn.clevelandart.org/1972.47/1972.47_print.jpg",
+                "https://openaccess-cdn.clevelandart.org/1972.47/1972.47_web.jpg",
+            ),
+            (
+                "unsplash",
+                Origin::Unsplash,
+                "https://images.unsplash.com/photo-1?ixid=abc&q=85",
+                "https://images.unsplash.com/photo-1?ixid=abc&w=400",
+            ),
+            (
+                "pixabay",
+                Origin::Pixabay,
+                "https://pixabay.com/get/abc_1280.jpg",
+                "https://cdn.pixabay.com/photo/2013/10/15/09/12/tree-195893_150.jpg",
+            ),
+        ] {
+            let mut item = sample_item();
+            item.provider = provider.into();
+            item.full_url = full_url.into();
+            item.thumb_url = thumb_url.into();
+            item.source_url = format!("https://example.org/{provider}");
+            assert_eq!(validate(&item, &AllowedHosts::Providers).unwrap(), origin);
+
+            let mut foreign_full = item.clone();
+            foreign_full.full_url = "https://evil.example/x.jpg".into();
+            assert!(
+                validate(&foreign_full, &AllowedHosts::Providers).is_err(),
+                "{provider} full host must be rejected"
+            );
+
+            let mut foreign_thumb = item.clone();
+            foreign_thumb.thumb_url = "https://evil.example/t.jpg".into();
+            assert!(
+                validate(&foreign_thumb, &AllowedHosts::Providers).is_err(),
+                "{provider} thumb host must be rejected"
+            );
+
+            let mut spoof = item.clone();
+            spoof.full_url = format!("https://evil.example/{full_url}");
+            assert!(
+                validate(&spoof, &AllowedHosts::Providers).is_err(),
+                "{provider} spoofed URL must be rejected"
+            );
+
+            let mut http = item.clone();
+            http.full_url = full_url.replacen("https://", "http://", 1);
+            assert!(
+                validate(&http, &AllowedHosts::Providers).is_err(),
+                "{provider} http URL must be rejected"
+            );
+        }
+
+        // Pixabay allows either allowed host for full and thumb URLs.
+        let mut pixabay = sample_item();
+        pixabay.provider = "pixabay".into();
+        pixabay.full_url = "https://cdn.pixabay.com/photo/1.jpg".into();
+        pixabay.thumb_url = "https://pixabay.com/get/1_640.jpg".into();
+        assert_eq!(validate(&pixabay, &AllowedHosts::Providers).unwrap(), Origin::Pixabay);
     }
 
     fn remote_for_wiki() -> RemoteWallpaper {
