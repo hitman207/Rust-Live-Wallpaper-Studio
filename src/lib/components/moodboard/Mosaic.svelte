@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fileUrl, remoteKey } from "../../api";
+  import { previewPaths } from "../../preview";
   import { originLabel, providerLabel } from "../../providers";
   import { store } from "../../store.svelte";
   import type { DownloadEvent, DownloadState, RemoteWallpaper, Wallpaper } from "../../types";
@@ -30,8 +31,17 @@
       : "4 / 3";
 
   const srcOf = (item: Wallpaper | RemoteWallpaper) => {
-    if ("id" in item) return item.thumbPath ? fileUrl(item.thumbPath) : null;
+    if ("id" in item) {
+      const path = previewPaths(item).imagePath;
+      return path ? fileUrl(path) : null;
+    }
     return item.thumbUrl;
+  };
+
+  const videoSrcOf = (item: Wallpaper | RemoteWallpaper) => {
+    if (!("id" in item)) return null;
+    const path = previewPaths(item).videoPath;
+    return path ? fileUrl(path) : null;
   };
 
   const isSelected = (item: Wallpaper | RemoteWallpaper) =>
@@ -96,6 +106,7 @@
         <div class="visual" style:aspect-ratio={ratioOf(item)}>
           <Thumb
             src={srcOf(item)}
+            videoSrc={videoSrcOf(item)}
             accent={"id" in item ? item.accentColor : null}
             kind={"id" in item ? item.kind : "image"}
             label={item.format}

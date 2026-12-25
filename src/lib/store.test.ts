@@ -260,6 +260,34 @@ describe("store.search", () => {
     expect(store.discover.error).toBeNull();
     expect(store.discover.page).toBe(2);
   });
+
+  it("chooseProvider keeps the query, searches when present, and can switch to all sources", async () => {
+    const spy = vi.spyOn(api, "searchRemote").mockResolvedValue(page([], 1, false, 0));
+    store.discover.providerId = "wallhaven";
+    store.discover.text = "lake";
+
+    await store.chooseProvider("nasa");
+    expect(store.discover.providerId).toBe("nasa");
+    expect(store.discover.text).toBe("lake");
+    expect(spy).toHaveBeenLastCalledWith("nasa", expect.objectContaining({ text: "lake", page: 1 }));
+
+    spy.mockClear();
+    await store.chooseProvider("all");
+    expect(store.discover.providerId).toBe("all");
+    expect(store.discover.text).toBe("lake");
+    expect(spy.mock.calls.map(([id]) => id)).toEqual(keylessSfw);
+
+    spy.mockClear();
+    store.discover.text = "";
+    await store.chooseProvider("all");
+    expect(store.discover.text).toBe("");
+    expect(spy).not.toHaveBeenCalled();
+
+    spy.mockClear();
+    await store.chooseProvider("danbooru");
+    expect(store.discover.providerId).toBe("all");
+    expect(spy).not.toHaveBeenCalled();
+  });
 });
 
 describe("NSFW provider gating", () => {

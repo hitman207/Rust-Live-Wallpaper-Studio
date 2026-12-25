@@ -1,7 +1,9 @@
 <script lang="ts">
   import { filterItems } from "../../library";
   import {
+    ALL_SOURCES_ID,
     isNsfwProviderId,
+    providerHint,
     providerLabel,
     providerSearchPlaceholder,
   } from "../../providers";
@@ -24,6 +26,12 @@
   );
   const libraryList = $derived(filterItems(store.visibleItems, activeFilter, store.librarySearch));
   const activeDownloads = $derived(store.activeDownloads);
+  let refineInput: HTMLInputElement | undefined = $state();
+
+  async function chooseSource(id: string) {
+    await store.chooseProvider(id);
+    if (id === ALL_SOURCES_ID && !store.discover.text.trim()) refineInput?.focus();
+  }
 
   const phase = $derived(store.desktop.live.phase);
   const paused = $derived(phase.startsWith("paused"));
@@ -90,6 +98,31 @@
       <HeroCard />
       <MoodChips />
 
+      <section class="source-picker" aria-label="Search sources">
+        <div class="source-picker-head">
+          <h2>Choose a source</h2>
+          <button
+            class="all-sources"
+            aria-pressed={store.discover.providerId === ALL_SOURCES_ID}
+            onclick={() => void chooseSource(ALL_SOURCES_ID)}
+          >
+            Search all sources
+          </button>
+        </div>
+        <div class="source-chips" role="group" aria-label="Providers">
+          {#each store.visibleProviders as provider (provider.id)}
+            <button
+              class="source-chip"
+              aria-pressed={store.discover.providerId === provider.id}
+              onclick={() => void chooseSource(provider.id)}
+            >
+              {provider.name}
+              <span class="source-hint">{providerHint(provider)}</span>
+            </button>
+          {/each}
+        </div>
+      </section>
+
       <div class="section-head">
         <h2>
           {store.discover.searched && store.discover.text.trim()
@@ -114,6 +147,7 @@
           }}
         >
           <input
+            bind:this={refineInput}
             bind:value={store.discover.text}
             aria-label="Refine search"
             placeholder={providerSearchPlaceholder(store.discover.providerId, store.providers)}
@@ -138,7 +172,7 @@
 
       {#if store.discover.providerId === "all" && !store.discover.text.trim()}
         <div class="notice">
-          Search all sources — press Ctrl K or type a query to search every enabled source.
+          Search all sources — type a query below to search every enabled source.
         </div>
       {:else if store.discover.providerId === "wikimedia" && !store.discover.text.trim()}
         <div class="notice">Search Wikimedia Commons — press Ctrl K and type a subject.</div>
@@ -323,6 +357,76 @@
     color: var(--accent-contrast, #fff8f0);
     font-size: 12px;
     font-weight: 600;
+  }
+
+  .source-picker {
+    width: 100%;
+    max-width: 1360px;
+    margin: 0 auto 30px;
+    padding: 16px 18px;
+    border: 1px solid var(--border, #e0d6c6);
+    border-radius: var(--radius, 14px);
+    background: var(--surface, #fbf8f2);
+  }
+
+  .source-picker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .source-picker h2 {
+    font-size: 20px;
+  }
+
+  .source-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--border, #e0d6c6);
+    border-radius: 999px;
+    background: var(--chip, #ece3d5);
+    color: var(--text, #2a2520);
+    font-size: 12px;
+  }
+
+  .source-chip[aria-pressed="true"] {
+    border-color: var(--accent, #b4552d);
+    background: color-mix(in srgb, var(--accent, #b4552d) 12%, var(--chip, #ece3d5));
+    color: var(--accent, #b4552d);
+  }
+
+  .source-hint {
+    padding: 1px 4px;
+    border: 1px solid var(--border, #e0d6c6);
+    border-radius: 4px;
+    color: var(--text-muted, #7b6f62);
+    font: 600 9px var(--font-mono, Consolas, monospace);
+    letter-spacing: 0.08em;
+  }
+
+  .all-sources {
+    flex: none;
+    padding: 9px 18px;
+    border: 1px solid var(--accent, #b4552d);
+    border-radius: 999px;
+    background: var(--accent, #b4552d);
+    color: var(--accent-contrast, #fff8f0);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .all-sources[aria-pressed="true"] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #b4552d) 30%, transparent);
   }
 
   .refine {

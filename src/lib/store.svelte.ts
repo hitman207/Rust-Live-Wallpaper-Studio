@@ -471,6 +471,18 @@ class AppStore {
     if (id === "wallhaven") await this.search(true);
   }
 
+  async chooseProvider(id: string) {
+    if (id !== ALL_SOURCES_ID && !this.isProviderVisibleById(id)) return;
+    const text = this.discover.text;
+    this.resetDiscover(id);
+    this.discover.text = text;
+    if (id === ALL_SOURCES_ID) {
+      if (text.trim()) await this.search(true);
+      return;
+    }
+    if (id === "wallhaven" || text.trim()) await this.search(true);
+  }
+
   async search(reset = true) {
     const d = this.discover;
     const providerId = d.providerId;

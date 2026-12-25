@@ -50,7 +50,7 @@
     {:else if name === "live"}
       <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" />
     {:else if name === "settings"}
-      <circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1" />
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />
     {:else if name === "folder"}
       <path d="M3 7h6l2 2h10v10H3z" />
     {/if}
@@ -91,7 +91,7 @@
       <div class="section-label">SOURCES</div>
       <button
         class={{ source: true, active: store.discover.providerId === ALL_SOURCES_ID }}
-        onclick={() => void store.setProvider(ALL_SOURCES_ID)}
+        onclick={() => void store.chooseProvider(ALL_SOURCES_ID)}
       >
         <span class="source-name">{providerLabel(ALL_SOURCES_ID)}</span>
         <span class="source-hint">{providerHint({ id: ALL_SOURCES_ID, filters: [] })}</span>
@@ -99,7 +99,7 @@
       {#each store.visibleProviders as provider (provider.id)}
         <button
           class={{ source: true, active: store.discover.providerId === provider.id }}
-          onclick={() => void store.setProvider(provider.id)}
+          onclick={() => void store.chooseProvider(provider.id)}
         >
           <span class="source-name">{provider.name}</span>
           <span class="source-hint">{providerHint(provider)}</span>

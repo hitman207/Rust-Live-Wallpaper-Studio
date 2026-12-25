@@ -8,6 +8,7 @@
   import Thumb from "../shared/Thumb.svelte";
   import Badge from "../shared/Badge.svelte";
   import SearchFilters from "../shared/SearchFilters.svelte";
+  import MoodChips from "../moodboard/MoodChips.svelte";
   import type {
     DownloadEvent,
     LibraryFilter,
@@ -231,6 +232,9 @@
 
 {#if isDiscover}
   <section class="discover">
+    <div class="moods-wrap">
+      <MoodChips />
+    </div>
     <div class="discover-head">
       <div class="heading">{discoverHeading}</div>
       <div class="filters"><SearchFilters compact /></div>
@@ -339,25 +343,39 @@
 {/if}
 
 <style>
+  .moods-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 22px 40px 0;
+  }
+
+  .moods-wrap :global(.moods) {
+    max-width: none;
+    margin-bottom: 8px;
+    text-align: center;
+  }
+
+  .moods-wrap :global(.chips) {
+    justify-content: center;
+  }
+
   .discover-head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 20px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
     padding: 14px 20px 4px;
+    text-align: center;
   }
 
   .heading {
-    font: 500 15px var(--font-display, sans-serif);
     color: var(--text, #e8ebef);
+    font: 400 20px var(--font-display, Georgia, serif);
   }
 
   .filters {
-    flex: 1;
-    min-width: 260px;
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
   }
 
   .tabs {

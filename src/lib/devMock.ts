@@ -32,6 +32,11 @@ const CRED_KEY = "ws-dev-credentials";
 const SETTINGS_KEY = "ws-dev-settings";
 const PAGE_SIZE = 6;
 const TOTAL_PER_PROVIDER = 15;
+const DEV_LIVE_VIDEOS = [
+  new URL("../../dev-assets/demo-live-1.webm", import.meta.url).href,
+  new URL("../../dev-assets/demo-live-2.webm", import.meta.url).href,
+  new URL("../../dev-assets/demo-live-3.webm", import.meta.url).href,
+];
 
 const HUE: Record<string, number> = {
   wallhaven: 205,
@@ -51,7 +56,7 @@ const callbacks = new Map<number, (payload: unknown) => void>();
 let nextCallback = 1;
 let settings: MockSettings = loadSettings();
 let credentials: Record<string, MockCredential> = loadCredentials();
-let library: Record<string, unknown>[] = [];
+let library: Record<string, unknown>[] = seedLibrary();
 let desktop: { mode: "none" | "static"; staticWallpaperId: string | null } = {
   mode: "none",
   staticWallpaperId: null,
@@ -103,6 +108,73 @@ function mockThumb(provider: string, title: string, seed: number): string {
   const hue = ((HUE[provider] ?? 210) + seed * 17) % 360;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${hue} 42% 34%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360} 46% 14%)"/></linearGradient></defs><rect width="640" height="400" fill="url(#g)"/><circle cx="${110 + seed * 90}" cy="${120 + (seed % 3) * 35}" r="82" fill="hsla(${(hue + 170) % 360} 55% 60% / 0.35)"/><text x="28" y="360" fill="#f5f1e8" font-family="sans-serif" font-size="26" font-weight="600">${escapeXml(provider)}</text><text x="28" y="388" fill="#d0c7b8" font-family="sans-serif" font-size="14">${escapeXml(title)}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function seedLibrary(): Record<string, unknown>[] {
+  const now = Date.now();
+  const entry = (
+    id: string,
+    title: string,
+    kind: "image" | "live",
+    format: string,
+    path: string,
+    thumbPath: string | null,
+    origin: string,
+    accentColor: string,
+    durationMs: number | null = null,
+  ) => ({
+    id,
+    kind,
+    title,
+    path,
+    thumbPath,
+    fileName: `${id}.${format}`,
+    format,
+    fileSize: 240_000,
+    width: 1920,
+    height: 1200,
+    durationMs,
+    favorite: false,
+    origin,
+    accentColor,
+    sourceId: null,
+    sourceUrl: null,
+    author: null,
+    license: null,
+    licenseUrl: null,
+    creditText: null,
+    addedAt: now,
+  });
+  const live = ["Aurora Drift", "Emerald Tide", "Rose Quartz"].map((title, index) =>
+    entry(
+      `demo-live-${index + 1}`,
+      title,
+      "live",
+      "webm",
+      DEV_LIVE_VIDEOS[index],
+      null,
+      "local",
+      ["#e6b450", "#7ad1a7", "#ef7fa8"][index],
+      2000,
+    ),
+  );
+  const staticLocal = ["Golden Hour", "Forest Path"].map((title, index) => {
+    const thumb = mockThumb("local", title, index + 1);
+    return entry(`demo-local-${index + 1}`, title, "image", "png", thumb, thumb, "local", "#b4552d");
+  });
+  const downloaded = ["Alpine Lake", "Night City"].map((title, index) => {
+    const id = `demo-downloaded-${index + 1}`;
+    const thumb = mockThumb("wallhaven", title, index + 4);
+    return {
+      ...entry(id, title, "image", "jpg", thumb, thumb, "wallhaven", "#4c6fa8"),
+      sourceId: id,
+      sourceUrl: "https://example.com/demo",
+      author: "Demo Contributor",
+      license: "Demo license",
+      creditText: "Wallhaven · browser demo",
+    };
+  });
+  return [...live, ...staticLocal, ...downloaded];
 }
 
 function wait(ms: number) {
@@ -256,7 +328,13 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
     case "list_library":
       return library;
     case "get_library_counts":
-      return { all: library.length, local: 0, downloaded: library.length, favorites: 0, live: 0 };
+      return {
+        all: library.length,
+        local: library.filter((item) => item.origin === "local").length,
+        downloaded: library.filter((item) => item.origin !== "local").length,
+        favorites: library.filter((item) => item.favorite).length,
+        live: library.filter((item) => item.kind === "live").length,
+      };
     case "set_favorite": {
       const id = String(args.id ?? "");
       const item = library.find((entry) => entry.id === id);

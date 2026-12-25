@@ -19,11 +19,13 @@
     fit?: "cover" | "contain";
   } = $props();
 
-  let failed = $state(false);
+  let imageFailed = $state(false);
+  let videoFailed = $state(false);
   $effect(() => {
     void src;
     void videoSrc;
-    failed = false;
+    imageFailed = false;
+    videoFailed = false;
   });
 
   function seekFirstFrame(event: Event & { currentTarget: HTMLVideoElement }) {
@@ -34,9 +36,9 @@
   }
 </script>
 
-{#if src && !failed}
-  <img {src} {alt} loading="lazy" decoding="async" style:object-fit={fit} onerror={() => (failed = true)} />
-{:else if videoSrc && !failed}
+{#if src && !imageFailed}
+  <img {src} {alt} loading="lazy" decoding="async" style:object-fit={fit} onerror={() => (imageFailed = true)} />
+{:else if videoSrc && !videoFailed}
   <!-- svelte-ignore a11y_media_has_caption -->
   <video
     src={videoSrc}
@@ -45,7 +47,7 @@
     preload="metadata"
     style:object-fit={fit}
     onloadedmetadata={seekFirstFrame}
-    onerror={() => (failed = true)}
+    onerror={() => (videoFailed = true)}
   ></video>
 {:else}
   <div
