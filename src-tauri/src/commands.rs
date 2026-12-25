@@ -2,8 +2,8 @@
 
 use crate::desktop_monitor::{DesktopSnapshot, LiveOps, WallpaperSource};
 use crate::models::{
-    AppInfo, DesktopMode, DesktopState, LibraryFilter, LiveStatus, ProviderInfo, RemoteWallpaper,
-    SearchQuery, Settings, Wallpaper, WallpaperKind,
+    AppInfo, DesktopMode, DesktopState, LibraryFilter, LiveStatus, Origin, ProviderInfo,
+    RemoteWallpaper, SearchQuery, Settings, Wallpaper, WallpaperKind,
 };
 use crate::static_wallpaper;
 use crate::state::AppState;
@@ -13,6 +13,25 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+const NSFW_DISABLED_MESSAGE: &str =
+    "NSFW sources are disabled. Enable them in Settings (18+ only).";
+
+/// NSFW-origin wallpapers follow the live 18+ setting everywhere, not just in
+/// provider search and download.
+fn origin_is_nsfw(origin: Origin) -> bool {
+    matches!(
+        origin,
+        Origin::Danbooru | Origin::E621 | Origin::Yandere | Origin::Gelbooru | Origin::Rule34
+    )
+}
+
+fn ensure_origin_allowed(origin: Origin, nsfw_enabled: bool) -> Result<(), String> {
+    if !nsfw_enabled && origin_is_nsfw(origin) {
+        return Err(NSFW_DISABLED_MESSAGE.to_string());
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub fn get_app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
@@ -76,7 +95,7 @@ pub fn clear_provider_credentials(
 /// backend refuses to search or download from them unless the live setting allows it.
 fn check_provider_allowed(info: &ProviderInfo, nsfw_enabled: bool) -> Result<(), String> {
     if !nsfw_enabled && info.filters.iter().any(|filter| filter == "nsfw") {
-        return Err("NSFW sources are disabled. Enable them in Settings (18+ only).".to_string());
+        return Err(NSFW_DISABLED_MESSAGE.to_string());
     }
     Ok(())
 }
@@ -246,6 +265,8 @@ pub fn apply_static(state: &AppState, id: &str) -> Result<DesktopState, String> 
     if wallpaper.kind != WallpaperKind::Image {
         return Err("Only static images can be set as wallpaper".to_string());
     }
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    ensure_origin_allowed(wallpaper.origin, nsfw_enabled)?;
     let source = PathBuf::from(&wallpaper.path);
     let managed = source.starts_with(&state.paths.images_dir)
         || source.starts_with(&state.paths.downloads_dir);
@@ -288,16 +309,39 @@ fn next_id(ids: &[String], current: Option<&str>) -> Option<String> {
     Some(ids[next].clone())
 }
 
+/// Static wallpaper ids that may be cycled with the 18+ setting as it is now.
+fn selectable_static_ids(items: &[Wallpaper], nsfw_enabled: bool) -> Vec<String> {
+    items
+        .iter()
+        .filter(|item| item.kind == WallpaperKind::Image)
+        .filter(|item| nsfw_enabled || !origin_is_nsfw(item.origin))
+        .map(|item| item.id.clone())
+        .collect()
+}
+
+/// The id to go back to: walk history backwards, skipping hidden NSFW items
+/// and entries that no longer exist in the library.
+fn previous_allowed_id(db: &crate::db::Db, nsfw_enabled: bool) -> Option<String> {
+    let history = wallpaper_history::list(db);
+    history
+        .iter()
+        .rev()
+        .skip(1)
+        .filter_map(|id| db.get(id))
+        .find(|item| {
+            item.kind == WallpaperKind::Image && (nsfw_enabled || !origin_is_nsfw(item.origin))
+        })
+        .map(|item| item.id)
+}
+
 /// Switch to the next static wallpaper in the library.
 pub fn apply_next_wallpaper(state: impl Deref<Target = AppState>) -> Result<DesktopState, String> {
     let state: &AppState = &state;
-    let ids: Vec<String> = state
-        .db
-        .list(LibraryFilter::All, None)
-        .into_iter()
-        .filter(|item| item.kind == WallpaperKind::Image)
-        .map(|item| item.id)
-        .collect();
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    let ids = selectable_static_ids(
+        &state.db.list(LibraryFilter::All, None),
+        nsfw_enabled,
+    );
     let current = state.db.get_meta("static_wallpaper_id").filter(|id| !id.is_empty());
     match next_id(&ids, current.as_deref()) {
         Some(id) => apply_static(state, &id),
@@ -307,7 +351,9 @@ pub fn apply_next_wallpaper(state: impl Deref<Target = AppState>) -> Result<Desk
 
 /// Go back to the wallpaper applied before the current one.
 pub fn apply_previous_wallpaper(state: impl Deref<Target = AppState>) -> Result<DesktopState, String> {
-    let id = wallpaper_history::previous(&state.db)
+    let state: &AppState = &state;
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    let id = previous_allowed_id(&state.db, nsfw_enabled)
         .ok_or_else(|| "No previous wallpaper to go back to".to_string())?;
     apply_static(&state, &id)
 }
@@ -385,6 +431,8 @@ pub fn set_live_wallpaper(
     if wallpaper.kind != WallpaperKind::Live {
         return Err("Only live wallpapers can be played".to_string());
     }
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    ensure_origin_allowed(wallpaper.origin, nsfw_enabled)?;
     let path = PathBuf::from(&wallpaper.path);
     if !path.starts_with(&state.paths.live_dir) || !path.is_file() {
         return Err("The live wallpaper file is missing or outside the library".to_string());
@@ -446,9 +494,14 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_download_allowed, check_provider_allowed, next_id};
-    use crate::models::{ProviderInfo, SearchPage, SearchQuery};
+    use super::{
+        check_download_allowed, check_provider_allowed, ensure_origin_allowed, next_id,
+        origin_is_nsfw, previous_allowed_id, selectable_static_ids, NSFW_DISABLED_MESSAGE,
+    };
+    use crate::db::Db;
+    use crate::models::{Origin, ProviderInfo, SearchPage, SearchQuery, Wallpaper, WallpaperKind};
     use crate::providers::{Provider, SearchFuture};
+    use crate::wallpaper_history;
 
     fn info(filters: &[&str]) -> ProviderInfo {
         ProviderInfo {
@@ -525,5 +578,106 @@ mod tests {
         assert!(check_download_allowed(&providers, "nsfw-test", true).is_ok());
         assert!(check_download_allowed(&providers, "test", false).is_ok());
         assert!(check_download_allowed(&providers, "unknown", false).is_ok());
+    }
+
+    fn wallpaper(id: &str, origin: Origin) -> Wallpaper {
+        Wallpaper {
+            id: id.into(),
+            kind: WallpaperKind::Image,
+            title: format!("Item {id}"),
+            path: format!(r"C:\library\{id}.jpg"),
+            thumb_path: None,
+            file_name: format!("{id}.jpg"),
+            format: "jpg".into(),
+            file_size: 1000,
+            width: Some(1920),
+            height: Some(1080),
+            duration_ms: None,
+            favorite: false,
+            origin,
+            accent_color: None,
+            source_id: Some(id.into()),
+            source_url: Some(format!("https://example.test/{id}")),
+            author: None,
+            license: None,
+            license_url: None,
+            credit_text: None,
+            added_at: 1,
+        }
+    }
+
+    #[test]
+    fn nsfw_origins_follow_the_live_setting() {
+        for origin in [
+            Origin::Danbooru,
+            Origin::E621,
+            Origin::Yandere,
+            Origin::Gelbooru,
+            Origin::Rule34,
+        ] {
+            assert!(origin_is_nsfw(origin), "{origin:?} is an NSFW origin");
+            assert_eq!(
+                ensure_origin_allowed(origin, false).unwrap_err(),
+                NSFW_DISABLED_MESSAGE
+            );
+            assert!(ensure_origin_allowed(origin, true).is_ok());
+        }
+        for origin in [Origin::Local, Origin::Wallhaven, Origin::Wikimedia] {
+            assert!(!origin_is_nsfw(origin), "{origin:?} is an SFW origin");
+            assert!(ensure_origin_allowed(origin, false).is_ok());
+        }
+    }
+
+    #[test]
+    fn next_wallpaper_skips_hidden_nsfw_and_non_static_items() {
+        let mut live = wallpaper("live", Origin::Local);
+        live.kind = WallpaperKind::Live;
+        let items = vec![
+            wallpaper("a", Origin::Wallhaven),
+            wallpaper("nsfw", Origin::Gelbooru),
+            live,
+            wallpaper("b", Origin::Wikimedia),
+        ];
+
+        let visible = selectable_static_ids(&items, false);
+        assert_eq!(visible, vec!["a", "b"]);
+        assert_eq!(next_id(&visible, Some("a")).as_deref(), Some("b"));
+        assert_eq!(next_id(&visible, Some("b")).as_deref(), Some("a"));
+
+        let all = selectable_static_ids(&items, true);
+        assert_eq!(all, vec!["a", "nsfw", "b"]);
+        assert_eq!(next_id(&all, Some("a")).as_deref(), Some("nsfw"));
+    }
+
+    #[test]
+    fn previous_wallpaper_skips_hidden_nsfw_missing_and_non_static_entries() {
+        let db = Db::open_in_memory().unwrap();
+        for (id, origin) in [
+            ("a", Origin::Wallhaven),
+            ("n", Origin::Danbooru),
+            ("b", Origin::Local),
+        ] {
+            db.insert(&wallpaper(id, origin), id).unwrap();
+        }
+        let mut live = wallpaper("live", Origin::Local);
+        live.kind = WallpaperKind::Live;
+        db.insert(&live, "live").unwrap();
+
+        for id in ["a", "n", "live", "b"] {
+            wallpaper_history::record(&db, id);
+        }
+
+        assert_eq!(previous_allowed_id(&db, false).as_deref(), Some("a"));
+        // Hidden NSFW entries are eligible again once enabled; live items never are.
+        assert_eq!(previous_allowed_id(&db, true).as_deref(), Some("n"));
+
+        // A deleted entry or hidden NSFW-only history never gets applied.
+        let empty = Db::open_in_memory().unwrap();
+        wallpaper_history::record(&empty, "missing");
+        wallpaper_history::record(&empty, "n");
+        assert_eq!(previous_allowed_id(&empty, false), None);
+
+        wallpaper_history::record(&empty, "gone");
+        assert_eq!(previous_allowed_id(&empty, false), None);
     }
 }
