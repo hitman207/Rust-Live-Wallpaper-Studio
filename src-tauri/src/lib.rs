@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod commands;
 pub mod credentials;
 pub mod db;
@@ -81,6 +82,14 @@ pub fn run() {
             }
             let db = Db::open(&paths.db_path).expect("could not open the library database");
             let settings = Settings::load(&db).expect("could not load settings");
+            // Keep the startup entry pointing at this executable (e.g. after a move).
+            #[cfg(not(debug_assertions))]
+            if settings.launch_on_startup {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = autostart::set_enabled(true, &exe);
+                }
+            }
+            let launched_from_startup = autostart::is_autostart_launch(std::env::args());
             let state = AppState::new(paths, db, settings, app.handle().clone())?;
 
             let live = Arc::clone(&state.live);
@@ -170,7 +179,9 @@ pub fn run() {
             );
 
             app.manage(state);
-            let _ = tray::show_main_window(app.handle(), "main");
+            if !launched_from_startup {
+                let _ = tray::show_main_window(app.handle(), "main");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

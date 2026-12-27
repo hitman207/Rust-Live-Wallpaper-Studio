@@ -145,6 +145,7 @@ export interface Settings {
   pauseOnFullscreen: boolean;
   pauseOnBattery: boolean;
   nsfwEnabled: boolean;
+  launchOnStartup: boolean;
 }
 
 export interface LiveStatus {

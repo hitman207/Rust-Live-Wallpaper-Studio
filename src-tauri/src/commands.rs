@@ -55,6 +55,22 @@ pub fn update_settings(
     state: State<'_, AppState>,
     settings: Settings,
 ) -> Result<Settings, String> {
+    let startup_changed = {
+        let current = state.settings.lock().unwrap();
+        current.launch_on_startup != settings.launch_on_startup
+    };
+    if startup_changed {
+        #[cfg(debug_assertions)]
+        {
+            return Err("Start with Windows is only available in the installed app.".to_string());
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("could not locate the app executable: {e}"))?;
+            crate::autostart::set_enabled(settings.launch_on_startup, &exe)?;
+        }
+    }
     settings.save(&state.db)?;
     *state.settings.lock().unwrap() = settings.clone();
     state.live.update_policy(&settings);

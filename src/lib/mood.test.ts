@@ -55,8 +55,8 @@ function desktop(
 }
 
 describe("MOODS", () => {
-  it("has six chips with unique ids", () => {
-    expect(MOODS).toHaveLength(6);
+  it("has sixteen chips with unique ids", () => {
+    expect(MOODS).toHaveLength(16);
     expect(new Set(MOODS.map((m) => m.id)).size).toBe(MOODS.length);
   });
 
@@ -74,6 +74,16 @@ describe("MOODS", () => {
       "quiet-coast",
       "city-after-dark",
       "botanical-calm",
+      "anime-style",
+      "cyberpunk-neon",
+      "fantasy-realms",
+      "pixel-art",
+      "rainy-window",
+      "retro-synthwave",
+      "cherry-blossom",
+      "golden-desert",
+      "lush-waterfall",
+      "abstract-shapes",
     ]);
   });
 });

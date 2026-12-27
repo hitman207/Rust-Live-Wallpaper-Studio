@@ -1189,6 +1189,7 @@ mod tests {
             nsfw_enabled: false,
             accent: None,
             layout: crate::models::Layout::Moodboard,
+            launch_on_startup: false,
         });
         assert!(launcher
             .commands()

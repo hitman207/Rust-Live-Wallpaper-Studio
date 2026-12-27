@@ -36,6 +36,7 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 - **Double-click** the tray icon to open or focus the app.
 - Closing the main window hides it to the tray instead of exiting, so your wallpaper keeps running in the background.
 - A Desktop shortcut (`Wallpaper Studio.lnk`) is created automatically on first launch.
+- Optional **Start automatically when the computer starts** toggle in Settings registers the app in Windows startup and launches it hidden in the tray at sign-in.
 
 ---
 

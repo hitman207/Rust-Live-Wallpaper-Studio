@@ -246,6 +246,9 @@ pub struct Settings {
     /// Missing in older persisted settings files; defaults to the top-navigation layout.
     #[serde(default)]
     pub layout: Layout,
+    /// Missing in older persisted settings files; defaults to false.
+    #[serde(default)]
+    pub launch_on_startup: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -294,6 +297,7 @@ impl Default for Settings {
             nsfw_enabled: false,
             accent: None,
             layout: Layout::Moodboard,
+            launch_on_startup: false,
         }
     }
 }
@@ -415,6 +419,7 @@ mod tests {
             nsfw_enabled: false,
             accent: None,
             layout: Layout::Moodboard,
+            launch_on_startup: false,
         });
         assert_eq!(LiveStatus::default(), LiveStatus {
             phase: LivePhase::Idle,
@@ -529,6 +534,21 @@ mod tests {
         assert!(serde_json::from_str::<Settings>(bad_accent).is_err());
         let old = r#"{"appearance":"moodboard","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
         assert_eq!(serde_json::from_str::<Settings>(old).unwrap().accent, None);
+    }
+
+    #[test]
+    fn settings_launch_on_startup_defaults_false_and_roundtrips() {
+        assert!(!Settings::default().launch_on_startup);
+        let old = r#"{"appearance":"darkroom","pauseOnFullscreen":true,"pauseOnBattery":false}"#;
+        assert!(!serde_json::from_str::<Settings>(old).unwrap().launch_on_startup);
+
+        let settings = Settings {
+            launch_on_startup: true,
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"launchOnStartup\":true"));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
     }
 
     #[test]

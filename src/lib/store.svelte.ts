@@ -78,6 +78,7 @@ class AppStore {
     pauseOnFullscreen: true,
     pauseOnBattery: false,
     nsfwEnabled: false,
+    launchOnStartup: false,
   });
   route = $state<Route>({ view: "discover" });
   items = $state<Wallpaper[]>([]);
@@ -167,7 +168,14 @@ class AppStore {
     const appearance = isAppearance(settings.appearance) ? settings.appearance : "darkroom";
     const accent = isAccent(settings.accent) ? settings.accent : null;
     const layout = isLayout(settings.layout) ? settings.layout : "moodboard";
-    this.settings = { ...settings, appearance, accent, layout, nsfwEnabled: settings.nsfwEnabled ?? false };
+    this.settings = {
+      ...settings,
+      appearance,
+      accent,
+      layout,
+      nsfwEnabled: settings.nsfwEnabled ?? false,
+      launchOnStartup: settings.launchOnStartup ?? false,
+    };
     if (typeof document !== "undefined") {
       const root = document.documentElement;
       root.dataset.appearance = appearance;

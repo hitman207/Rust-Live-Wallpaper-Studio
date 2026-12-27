@@ -39,6 +39,7 @@ mod tests {
             nsfw_enabled: true,
             accent: Some(Accent::Ocean),
             layout: Layout::Sidebar,
+            launch_on_startup: true,
         };
         changed.save(&db).unwrap();
         assert_eq!(Settings::load(&db).unwrap(), changed);
@@ -49,6 +50,7 @@ mod tests {
         assert!(!loaded.nsfw_enabled);
         assert_eq!(loaded.accent, None);
         assert_eq!(loaded.layout, Layout::Moodboard);
+        assert!(!loaded.launch_on_startup);
         assert_eq!(loaded.appearance, Appearance::Moodboard);
 
         let bad = r#"{"appearance":"neon","pauseOnFullscreen":true,"pauseOnBattery":false}"#;

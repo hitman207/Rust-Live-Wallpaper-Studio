@@ -146,6 +146,19 @@
   </section>
 
   <section>
+    <h2>Startup</h2>
+    <label class="switch">
+      <input
+        type="checkbox"
+        checked={store.settings.launchOnStartup}
+        onchange={(e) => void store.updateSettings({ launchOnStartup: e.currentTarget.checked })}
+      />
+      <span>Start automatically when the computer starts</span>
+    </label>
+    <p class="muted">Opens in the system tray when you sign in to Windows.</p>
+  </section>
+
+  <section>
     <h2>NSFW sources</h2>
     <label class="switch">
       <input

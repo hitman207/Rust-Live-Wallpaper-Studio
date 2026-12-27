@@ -12,6 +12,7 @@ type MockSettings = {
   pauseOnFullscreen: boolean;
   pauseOnBattery: boolean;
   nsfwEnabled: boolean;
+  launchOnStartup: boolean;
 };
 
 const PROVIDERS = [
@@ -73,6 +74,7 @@ function loadSettings(): MockSettings {
         pauseOnFullscreen: saved.pauseOnFullscreen ?? true,
         pauseOnBattery: saved.pauseOnBattery ?? false,
         nsfwEnabled: saved.nsfwEnabled ?? false,
+        launchOnStartup: saved.launchOnStartup ?? false,
       };
     }
   } catch {
@@ -85,6 +87,7 @@ function loadSettings(): MockSettings {
     pauseOnFullscreen: true,
     pauseOnBattery: false,
     nsfwEnabled: false,
+    launchOnStartup: false,
   };
 }
 

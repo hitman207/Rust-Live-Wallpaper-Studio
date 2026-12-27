@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, remoteKey } from "./api";
 import { credentialStatusDefaults } from "./credentials";
 import { MOODS } from "./mood";
@@ -207,8 +207,34 @@ function settings(nsfwEnabled: boolean): Settings {
     pauseOnFullscreen: true,
     pauseOnBattery: false,
     nsfwEnabled,
+    launchOnStartup: false,
   };
 }
+
+describe("startup setting", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.stubGlobal("window", { setTimeout: () => 0 });
+    store.toasts = [];
+    store.applySettingsLocal(settings(false));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("persists launchOnStartup and reverts when the backend refuses it", async () => {
+    const updated = vi.spyOn(api, "updateSettings").mockImplementation(async (next) => next);
+    await store.updateSettings({ launchOnStartup: true });
+    expect(updated).toHaveBeenCalledWith(expect.objectContaining({ launchOnStartup: true }));
+    expect(store.settings.launchOnStartup).toBe(true);
+
+    updated.mockRejectedValueOnce(new Error("could not enable start with Windows"));
+    await store.updateSettings({ launchOnStartup: false });
+    expect(store.settings.launchOnStartup).toBe(true);
+    expect(store.toasts.some((toast) => toast.kind === "error")).toBe(true);
+  });
+});
 
 describe("store.search", () => {
   beforeEach(() => {
@@ -451,6 +477,7 @@ describe("NSFW provider gating", () => {
       pauseOnFullscreen: true,
       pauseOnBattery: true,
       nsfwEnabled: true,
+      launchOnStartup: false,
     });
     expect(updated).toHaveBeenCalledWith(expect.objectContaining({ nsfwEnabled: true }));
   });

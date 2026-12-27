@@ -11,6 +11,16 @@
     "quiet-coast": "#50869b",
     "city-after-dark": "#8a5a80",
     "botanical-calm": "#6e8a5a",
+    "anime-style": "#e07a9a",
+    "cyberpunk-neon": "#2fb7b0",
+    "fantasy-realms": "#8b6fc9",
+    "pixel-art": "#d0a43c",
+    "rainy-window": "#5f86a6",
+    "retro-synthwave": "#b23a8a",
+    "cherry-blossom": "#f2b8c6",
+    "golden-desert": "#c98a4b",
+    "lush-waterfall": "#4a90c2",
+    "abstract-shapes": "#9aa35c",
   };
 
   const isActive = (mood: Mood) =>
