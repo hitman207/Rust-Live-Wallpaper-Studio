@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, remoteKey } from "./api";
 import { credentialStatusDefaults } from "./credentials";
+import { MOODS } from "./mood";
 import { store } from "./store.svelte";
 import type {
   DownloadEvent,
@@ -259,6 +260,24 @@ describe("store.search", () => {
     expect(store.discover.results.map((item) => item.remoteId)).toEqual(["a", "b"]);
     expect(store.discover.error).toBeNull();
     expect(store.discover.page).toBe(2);
+  });
+
+  it("clears stale totals when a fresh search fails", async () => {
+    vi.spyOn(api, "searchRemote")
+      .mockResolvedValueOnce(page([remote("a")], 1, false, 75))
+      .mockRejectedValueOnce(new Error("down"));
+    store.discover.providerId = "wallhaven";
+    store.discover.text = "q";
+
+    await store.search(true);
+    expect(store.discover.total).toBe(75);
+
+    await store.search(true);
+    expect(store.discover.results).toEqual([]);
+    expect(store.discover.error).toContain("down");
+    expect(store.discover.total).toBeNull();
+    expect(store.discover.searched).toBe(false);
+    expect(store.discover.loading).toBe(false);
   });
 
   it("chooseProvider keeps the query, searches when present, and can switch to all sources", async () => {
@@ -758,6 +777,27 @@ describe("all-sources search", () => {
     expect(store.discover.loading).toBe(false);
     expect(store.discover.partialError).toBeNull();
     expect(store.discover.sourceStates).toEqual({});
+  });
+
+  it("runMood searches all visible sources for the mood", async () => {
+    const search = vi
+      .spyOn(api, "searchRemote")
+      .mockImplementation(async (provider) => page([remote(`${provider}-1`, provider)], 1, false, 1));
+    const mood = MOODS.find((item) => item.id === "botanical-calm")!;
+
+    await store.runMood(mood);
+
+    expect(store.discover.providerId).toBe("all");
+    expect(store.discover.text).toBe("botanical leaves");
+    expect(store.discover.minWidth).toBe(2560);
+    expect(store.discover.aspect).toBe("16x9");
+    expect(search.mock.calls.map(([id]) => id)).toEqual(keylessSfw);
+    for (const [, query] of search.mock.calls) {
+      expect(query).toMatchObject({ text: "botanical leaves", minWidth: 2560, page: 1 });
+    }
+    expect(store.discover.results.map((item) => item.provider)).toEqual(keylessSfw);
+    expect(store.discover.error).toBeNull();
+    expect(store.discover.loading).toBe(false);
   });
 
   it("fans out only to currently visible providers", async () => {

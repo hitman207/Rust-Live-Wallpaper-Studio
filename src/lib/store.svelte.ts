@@ -499,6 +499,9 @@ class AppStore {
       d.results = [];
       d.sourceStates = {};
       d.partialError = null;
+      d.total = null;
+      d.searched = false;
+      d.hasMore = false;
     }
     const query: SearchQuery = {
       text: d.text,
@@ -679,7 +682,7 @@ class AppStore {
 
   async runMood(mood: Mood) {
     const query = moodQuery(mood);
-    this.discover.providerId = "wallhaven";
+    this.discover.providerId = ALL_SOURCES_ID;
     this.discover.text = query.text;
     this.discover.page = query.page;
     this.discover.minWidth = query.minWidth;

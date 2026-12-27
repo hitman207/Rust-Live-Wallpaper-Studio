@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MOODS } from "../../mood";
+  import { ALL_SOURCES_ID } from "../../providers";
   import { store } from "../../store.svelte";
   import type { Mood } from "../../mood";
 
@@ -13,7 +14,7 @@
   };
 
   const isActive = (mood: Mood) =>
-    store.discover.providerId === "wallhaven" && store.discover.text === mood.query;
+    store.discover.providerId === ALL_SOURCES_ID && store.discover.text === mood.query;
 </script>
 
 <section class="moods" aria-label="Browse by mood">

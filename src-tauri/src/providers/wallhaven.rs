@@ -90,7 +90,8 @@ impl WallhavenProvider {
             params.push(("sorting".into(), "date_added".into()));
         }
         if let Some(width) = query.min_width {
-            params.push(("atleast".into(), width.to_string()));
+            // Wallhaven requires WxH; height 1 keeps it a width-only minimum.
+            params.push(("atleast".into(), format!("{width}x1")));
         }
         let ratio = match query.aspect {
             crate::models::AspectFilter::Ratio16x9 => Some("16x9"),
@@ -226,7 +227,7 @@ mod tests {
             .and(query_param("purity", "100"))
             .and(query_param("categories", "111"))
             .and(query_param("page", "1"))
-            .and(query_param("atleast", "2560"))
+            .and(query_param("atleast", "2560x1"))
             .and(query_param("ratios", "16x9"))
             .and(query_param("sorting", "relevance"))
             .and(query_param("q", "nature"))
