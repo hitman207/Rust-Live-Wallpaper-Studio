@@ -4,6 +4,10 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 
 > The app's display name is **Wallpaper Studio**; the packaged executable is `Wallpaper Studio.exe`.
 
+![Wallpaper Studio Discover home](assets/screenshots/discover-home.png)
+
+![Wallpaper Studio search results](assets/screenshots/discover-search.png)
+
 ---
 
 ## What it does
@@ -177,5 +181,5 @@ src-tauri/tests/         Backend fixtures and generated test assets
 crates/live-host/        Standalone Rust WebView2 live-wallpaper sidecar
 scripts/                 Build, install, and verification scripts
 docs/                    Build and live-host architecture notes
-assets/                  Branding and icons
+assets/                  Branding, icons, and README screenshots
 ```
