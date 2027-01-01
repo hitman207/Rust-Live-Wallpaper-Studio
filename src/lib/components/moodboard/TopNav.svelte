@@ -10,6 +10,7 @@
     { view: "library", label: "Library" },
     { view: "favorites", label: "Favorites" },
     { view: "live", label: "Live" },
+    { view: "auto", label: "Auto change" },
   ] as const;
 
   function onKeydown(event: KeyboardEvent) {

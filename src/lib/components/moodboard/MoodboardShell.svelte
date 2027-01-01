@@ -20,7 +20,7 @@
 
   const view = $derived(store.route.view);
   const showDrawer = $derived(
-    Boolean(store.selectedId || store.remotePreview) && view !== "settings",
+    Boolean(store.selectedId || store.remotePreview) && view !== "settings" && view !== "auto",
   );
   const activeFilter = $derived<LibraryFilter>(
     view === "favorites" ? "favorites" : view === "live" ? "live" : store.libraryFilter,
@@ -202,6 +202,11 @@
         <h2>Settings</h2>
         <SettingsView />
       </div>
+    {:else if view === "auto"}
+      <div class="section-head">
+        <h2>Auto change</h2>
+      </div>
+      <AutoRotationPanel />
     {:else}
       <div class="section-head">
         <h2>
@@ -233,10 +238,6 @@
             placeholder="Filter by title…"
           />
         </div>
-      {/if}
-
-      {#if view === "library"}
-        <AutoRotationPanel />
       {/if}
 
       {#if libraryList.length === 0}

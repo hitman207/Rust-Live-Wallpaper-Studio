@@ -6,9 +6,12 @@
   import StatusStrip from "./StatusStrip.svelte";
   import Inspector from "../shared/Inspector.svelte";
   import SettingsView from "../shared/SettingsView.svelte";
+  import AutoRotationPanel from "../shared/AutoRotationPanel.svelte";
 
   const showInspector = $derived(
-    (store.selectedId !== null || store.remotePreview !== null) && store.route.view !== "settings",
+    (store.selectedId !== null || store.remotePreview !== null) &&
+      store.route.view !== "settings" &&
+      store.route.view !== "auto",
   );
   const inspectorVariant = $derived(store.remotePreview ? "remote" : "library");
 
@@ -41,6 +44,8 @@
   <main class="content">
     {#if store.route.view === "settings"}
       <SettingsView />
+    {:else if store.route.view === "auto"}
+      <div class="auto-page"><AutoRotationPanel /></div>
     {:else}
       <WallpaperGrid />
     {/if}
@@ -93,6 +98,10 @@
     overflow-y: auto;
     min-width: 0;
     min-height: 0;
+  }
+
+  .auto-page {
+    padding: 16px 20px 24px;
   }
 
   .inspector-wrap {

@@ -8,7 +8,15 @@
 
   const view = $derived(store.route.view);
   const title = $derived(
-    view === "library" ? "Library" : view === "favorites" ? "Favorites" : view === "live" ? "Live" : "Settings",
+    view === "library"
+      ? "Library"
+      : view === "favorites"
+        ? "Favorites"
+        : view === "live"
+          ? "Live"
+          : view === "auto"
+            ? "Auto change"
+            : "Settings",
   );
   const placeholder = $derived(
     providerSearchPlaceholder(store.discover.providerId, store.providers),
@@ -65,7 +73,7 @@
         <span class="spinner"></span>{activeDownloads} downloading
       </span>
     {/if}
-    {#if view !== "settings"}
+    {#if view !== "settings" && view !== "auto"}
       <button
         class="btn {view === 'discover' ? 'secondary' : 'primary'}"
         onclick={() => void store.importViaPicker()}

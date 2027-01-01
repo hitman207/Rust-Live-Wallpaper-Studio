@@ -36,7 +36,7 @@ export type LivePhase =
 export type DesktopMode = "none" | "static" | "live";
 
 export type Route = {
-  view: "discover" | "library" | "favorites" | "live" | "settings";
+  view: "discover" | "library" | "favorites" | "live" | "auto" | "settings";
 };
 
 export interface Wallpaper {

@@ -23,7 +23,7 @@
     return "Not set";
   });
 
-  function navigate(next: "discover" | "library" | "favorites" | "live" | "settings") {
+  function navigate(next: "discover" | "library" | "favorites" | "live" | "auto" | "settings") {
     store.route = { view: next };
     store.clearSelection();
   }
@@ -49,6 +49,8 @@
       <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L3.5 9.7l5.9-.9z" />
     {:else if name === "live"}
       <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9l5 3-5 3z" />
+    {:else if name === "auto"}
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
     {:else if name === "settings"}
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />
     {:else if name === "folder"}
@@ -77,6 +79,10 @@
       {@render icon("live")}<span>Live</span>
       {#if store.desktop.mode === "live"}<span class="live-dot" title="Live playback active"></span>{/if}
       <span class="count">{store.counts.live}</span>
+    </button>
+    <button class={{ nav: true, active: view === "auto" }} aria-current={view === "auto" ? "page" : undefined} onclick={() => navigate("auto")}>
+      {@render icon("auto")}<span>Auto change</span>
+      {#if store.autoRotation.enabled}<span class="live-dot" title="Auto change active"></span>{/if}
     </button>
 
     <div class="divider"></div>
