@@ -81,8 +81,8 @@
       <span class="count">{store.counts.live}</span>
     </button>
     <button class={{ nav: true, active: view === "auto" }} aria-current={view === "auto" ? "page" : undefined} onclick={() => navigate("auto")}>
-      {@render icon("auto")}<span>Auto change</span>
-      {#if store.autoRotation.enabled}<span class="live-dot" title="Auto change active"></span>{/if}
+      {@render icon("auto")}<span>Wallpaper rotation</span>
+      {#if store.autoRotation.enabled}<span class="live-dot" title="Rotation active"></span>{/if}
     </button>
 
     <div class="divider"></div>

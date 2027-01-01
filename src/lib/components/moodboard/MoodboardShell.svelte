@@ -203,9 +203,6 @@
         <SettingsView />
       </div>
     {:else if view === "auto"}
-      <div class="section-head">
-        <h2>Auto change</h2>
-      </div>
       <AutoRotationPanel />
     {:else}
       <div class="section-head">

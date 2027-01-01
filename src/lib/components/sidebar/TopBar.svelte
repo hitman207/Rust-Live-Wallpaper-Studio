@@ -15,7 +15,7 @@
         : view === "live"
           ? "Live"
           : view === "auto"
-            ? "Auto change"
+            ? "Wallpaper rotation"
             : "Settings",
   );
   const placeholder = $derived(

@@ -70,16 +70,16 @@
   </button>
 {/snippet}
 
-<section class="auto-rotation" aria-label="Auto change wallpapers">
+<section class="auto-rotation" aria-label="Wallpaper rotation">
   <div class="head">
     <div class="titles">
-      <h3>Auto change wallpapers</h3>
+      <h2>Wallpaper rotation</h2>
       <p class="muted">Rotate favorites or chosen wallpapers on a schedule.</p>
     </div>
     <label class="switch">
       <input
         type="checkbox"
-        aria-label="Enable auto change wallpapers"
+        aria-label="Enable wallpaper rotation"
         checked={store.autoRotation.enabled}
         disabled={!store.autoRotation.enabled && pool.length === 0}
         onchange={(e) => void store.updateAutoRotation({ enabled: e.currentTarget.checked })}
@@ -160,10 +160,10 @@
   .auto-rotation {
     width: 100%;
     max-width: 1360px;
-    margin: 0 auto 16px;
-    padding: 14px 16px;
+    margin: 0 auto 24px;
+    padding: 26px 28px 28px;
     border: 1px solid var(--border, #262c35);
-    border-radius: var(--radius, 8px);
+    border-radius: var(--radius-lg, 16px);
     background: var(--surface, #15181d);
     color: var(--text, #e8ebef);
   }
@@ -172,53 +172,54 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: 20px;
   }
 
   .titles {
     min-width: 0;
   }
 
-  h3 {
-    margin: 0 0 2px;
-    font: 500 15px var(--font-display, sans-serif);
+  h2 {
+    margin: 0 0 4px;
+    color: var(--text, #e8ebef);
+    font: 400 26px var(--font-display, Georgia, serif);
   }
 
   .muted {
     margin: 0;
     color: var(--text-muted, #8d97a5);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .row {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px 12px;
-    margin-top: 12px;
+    gap: 10px 16px;
+    margin-top: 22px;
   }
 
   .row-label {
     flex: none;
-    min-width: 86px;
+    min-width: 132px;
     color: var(--text-muted, #8d97a5);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .pills {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
   }
 
   .pill {
-    padding: 5px 12px;
+    padding: 9px 18px;
     border: 1px solid var(--border, #262c35);
     border-radius: 999px;
     background: var(--chip, #1f252e);
     color: var(--text, #e8ebef);
     font: inherit;
-    font-size: 12px;
+    font-size: 13px;
     cursor: pointer;
   }
 
@@ -233,14 +234,15 @@
     flex: none;
     display: inline-flex;
     align-items: center;
+    margin-top: 4px;
     cursor: pointer;
   }
 
   .switch input {
     appearance: none;
     position: relative;
-    width: 38px;
-    height: 22px;
+    width: 50px;
+    height: 28px;
     margin: 0;
     border: 1px solid var(--border, #262c35);
     border-radius: 999px;
@@ -251,10 +253,10 @@
   .switch input::after {
     content: "";
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     background: var(--text-muted, #8d97a5);
     transition:
@@ -269,7 +271,7 @@
 
   .switch input:checked::after {
     background: var(--accent-contrast, #14110a);
-    transform: translateX(16px);
+    transform: translateX(22px);
   }
 
   .switch input:disabled {
@@ -280,23 +282,22 @@
   .status {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 14px;
-    margin-top: 12px;
+    gap: 6px 18px;
+    margin-top: 22px;
     color: var(--text-muted, #8d97a5);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .hint {
-    margin-top: 8px;
+    margin-top: 12px;
+    font-size: 13px;
   }
 
   .picker {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    gap: 8px;
-    max-height: 230px;
-    overflow-y: auto;
-    margin-top: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
     padding: 2px;
   }
 
@@ -304,15 +305,15 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
-    padding: 4px;
+    padding: 6px;
     border: 1px solid var(--border, #262c35);
-    border-radius: var(--radius, 8px);
+    border-radius: var(--radius, 10px);
     background: var(--surface-2, #1c2027);
     color: var(--text, #e8ebef);
     font: inherit;
-    font-size: 11px;
+    font-size: 13px;
     text-align: left;
     cursor: pointer;
   }
@@ -327,29 +328,29 @@
     display: block;
     aspect-ratio: 16 / 10;
     overflow: hidden;
-    border-radius: calc(var(--radius, 8px) - 2px);
+    border-radius: calc(var(--radius, 10px) - 3px);
     background: var(--bg, #0e1013);
   }
 
   .pick-title {
     overflow: hidden;
-    padding: 0 2px 2px;
+    padding: 0 3px 3px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .check {
     position: absolute;
-    top: 7px;
-    right: 7px;
+    top: 12px;
+    right: 12px;
     display: grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: var(--accent, #e6b450);
     color: var(--accent-contrast, #14110a);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700;
     line-height: 1;
   }

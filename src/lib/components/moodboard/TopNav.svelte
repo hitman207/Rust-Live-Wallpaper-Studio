@@ -10,7 +10,7 @@
     { view: "library", label: "Library" },
     { view: "favorites", label: "Favorites" },
     { view: "live", label: "Live" },
-    { view: "auto", label: "Auto change" },
+    { view: "auto", label: "Wallpaper rotation" },
   ] as const;
 
   function onKeydown(event: KeyboardEvent) {
