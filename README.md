@@ -30,6 +30,12 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 - Generated JPEG thumbnails and accent colors, favorites, metadata display, "Reveal in Explorer", and remove.
 - Import your own files via the file picker.
 
+### Wallpaper rotation
+- Dedicated **Wallpaper rotation** tab that changes your desktop wallpaper automatically on a schedule.
+- Rotate either your **Favorites** or a hand-picked **Selected wallpapers** set (static images only; NSFW-origin items follow the 18+ setting).
+- Interval presets: every **hour**, **6 hours**, **12 hours**, **day**, **3 days**, or **week**, with a live countdown to the next change and the time of the last change.
+- Rotation runs in the background (including while the app is hidden to the tray) and its schedule persists across restarts.
+
 ### Rotation & tray
 - Cycle through wallpapers with **Next**, **Previous**, and **Restore original wallpaper** from the tray or status bar.
 - Right-click tray menu: **Open Wallpaper Studio**, wallpaper controls (**Next**, **Previous**, **Restore original**), live controls (**Pause/Resume**, **Stop**), and **Quit Wallpaper Studio**.
