@@ -267,6 +267,17 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       };
     case "get_providers":
       return PROVIDERS;
+    case "check_for_update": {
+      await wait(350);
+      return {
+        currentVersion: "0.1.0 (browser demo)",
+        latestVersion: "0.5.0",
+        available: true,
+        url: "https://github.com/hitman207/Rust-Live-Wallpaper-Studio/releases/tag/v0.5.0",
+        publishedAt: "2027-01-05T12:00:00Z",
+        notes: "## Wallpaper Studio v0.5.0\n\n### Features\n- **Check for updates** button in Settings → About\n- Faster library scanning\n\n### Fixes\n- Live wallpaper playback on multi-monitor setups",
+      };
+    }
     case "get_settings":
       return settings;
     case "update_settings":

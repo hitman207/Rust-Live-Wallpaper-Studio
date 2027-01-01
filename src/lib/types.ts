@@ -183,6 +183,15 @@ export interface AppInfo {
   dbPath: string;
 }
 
+export interface UpdateCheck {
+  currentVersion: string;
+  latestVersion: string;
+  available: boolean;
+  url: string;
+  publishedAt: string | null;
+  notes: string | null;
+}
+
 export interface Toast {
   id: number;
   message: string;

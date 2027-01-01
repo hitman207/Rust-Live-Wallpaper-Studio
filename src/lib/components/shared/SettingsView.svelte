@@ -5,6 +5,7 @@
     credentialIdentifier,
     type CredentialProviderDef,
   } from "../../credentials";
+  import { formatReleaseNotes } from "../../releaseNotes";
   import { store } from "../../store.svelte";
   import { ACCENTS, LAYOUTS, THEMES, accentFor, themeFor } from "../../themes";
   import type { Accent } from "../../types";
@@ -15,6 +16,10 @@
     store.settings.accent ?? themeFor(store.settings.appearance).defaultAccent,
   );
   const accentSwatch = (id: Accent) => accentFor(id).swatch;
+
+  const update = $derived(store.updateCheck);
+  const updateReleased = $derived(formatReleaseDate(update?.publishedAt ?? null));
+  const updateNotes = $derived(formatReleaseNotes(update?.notes));
 
   let credentialErrors = $state<Record<string, string | null>>({});
   let credentialBusy = $state<Record<string, "save" | "clear" | null>>({});
@@ -49,6 +54,13 @@
     } finally {
       credentialBusy[provider] = null;
     }
+  }
+
+  function formatReleaseDate(value: string | null): string | null {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   }
 
   async function clearCredentials(provider: string, form: HTMLFormElement) {
@@ -281,6 +293,63 @@
       Pixabay keep their source and license information. Downloaded NSFW items also keep their
       origin.
     </p>
+    <div class="updates">
+      <div class="updates-head">
+        <div class="updates-intro">
+          <span class="label">Updates</span>
+          <p class="muted">Check GitHub for the latest release.</p>
+        </div>
+        <button
+          class="btn check"
+          type="button"
+          aria-disabled={store.updateCheckBusy}
+          onclick={() => void store.checkForUpdate()}
+        >
+          {#if store.updateCheckBusy}
+            <span class="spinner" aria-hidden="true"></span>
+            Checking…
+          {:else}
+            Check for updates
+          {/if}
+        </button>
+      </div>
+      <div class="update-status" aria-live="polite">
+        {#if store.updateCheckError}
+          <p class="error update-error">{store.updateCheckError}</p>
+        {:else if update}
+          {#if update.available}
+            <div class="update-available">
+              <span class="label available-label">Update available</span>
+              <strong class="update-title">Version {update.latestVersion} is ready</strong>
+              <p class="update-meta">
+                You have v{update.currentVersion}{#if updateReleased} · Released {updateReleased}{/if}
+              </p>
+              {#if updateNotes}
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable notes need keyboard focus) -->
+                <div class="release-notes" tabindex="0" role="region" aria-label="Release notes">
+                  {updateNotes}
+                </div>
+              {/if}
+              <div class="update-actions">
+                <button
+                  class="btn primary"
+                  type="button"
+                  onclick={() => void store.openExternal(update.url)}
+                >
+                  Download update
+                </button>
+                <span class="muted">Opens the GitHub release page in your browser.</span>
+              </div>
+            </div>
+          {:else}
+            <p class="up-to-date">
+              <span aria-hidden="true">✓</span>
+              You're up to date — v{update.latestVersion} is the latest version.
+            </p>
+          {/if}
+        {/if}
+      </div>
+    </div>
   </section>
 </div>
 
@@ -503,5 +572,142 @@
     margin: 4px 0 0;
     color: var(--danger, #e5665c);
     font-size: 12px;
+  }
+  .updates {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 16px;
+    padding: 12px;
+    border: 1px solid var(--border, #262c35);
+    border-radius: var(--radius, 8px);
+    background: var(--surface-2, #1c2027);
+  }
+  .updates-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .updates-intro {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .updates-intro .label {
+    text-transform: uppercase;
+    color: var(--text, #e8ebef);
+  }
+  .updates-intro .muted {
+    margin: 4px 0 0;
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .spinner {
+    width: 12px;
+    height: 12px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .update-status:not(:has(*)) {
+    display: none;
+  }
+  .check[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .update-error {
+    margin: 0;
+  }
+  .up-to-date {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--success, #62c08a);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .update-available {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent, #e6b450) 60%, var(--border, #262c35));
+    border-radius: var(--radius, 8px);
+    background: var(--surface, #15181d);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent, #e6b450) 9%, var(--surface, #15181d)),
+      var(--surface, #15181d)
+    );
+    box-shadow: 0 12px 30px -22px var(--accent, #e6b450);
+  }
+  .available-label {
+    color: var(--accent, #e6b450);
+  }
+  .update-title {
+    font: 600 15px/1.3 var(--font-display, sans-serif);
+    overflow-wrap: anywhere;
+  }
+  .update-meta {
+    margin: 0;
+    color: var(--text-muted, #8d97a5);
+    font-size: 12px;
+  }
+  .release-notes {
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--border, #262c35);
+    border-radius: var(--radius, 8px);
+    background: var(--surface-2, #1c2027);
+    color: var(--text, #e8ebef);
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .update-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .update-actions .muted {
+    margin: 0;
+  }
+  .btn.primary {
+    border-color: var(--accent, #e6b450);
+    background: var(--accent, #e6b450);
+    color: var(--accent-contrast, #14110a);
+    font-weight: 600;
+  }
+  .btn.primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .btn:focus-visible,
+  .link:focus-visible,
+  .release-notes:focus-visible {
+    outline: 2px solid var(--accent, #e6b450);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 1.6s;
+    }
   }
 </style>

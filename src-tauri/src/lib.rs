@@ -18,10 +18,11 @@ pub mod state;
 pub mod static_wallpaper;
 pub mod thumbnails;
 pub mod tray;
+pub mod update_check;
 pub mod wallpaper_history;
 
 use crate::commands::{
-    apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper,
+    apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper, check_for_update,
     clear_provider_credentials, download_remote, get_app_info, get_auto_rotation,
     get_credential_status, get_desktop_state, get_library_counts, get_providers, get_settings,
     import_files, list_library, next_wallpaper, open_external, open_library_folder, pause_live,
@@ -200,6 +201,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            check_for_update,
             get_settings,
             update_settings,
             get_providers,

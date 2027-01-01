@@ -8,6 +8,7 @@ use crate::models::{
 };
 use crate::static_wallpaper;
 use crate::state::AppState;
+use crate::update_check::{check_latest, UpdateCheck};
 use crate::wallpaper_history;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,11 @@ pub fn get_app_info(state: State<'_, AppState>) -> Result<AppInfo, String> {
         library_root: state.paths.root.to_string_lossy().into_owned(),
         db_path: state.paths.db_path.to_string_lossy().into_owned(),
     })
+}
+
+#[tauri::command]
+pub async fn check_for_update(state: State<'_, AppState>) -> Result<UpdateCheck, String> {
+    check_latest(&state.http, "https://api.github.com", env!("CARGO_PKG_VERSION")).await
 }
 
 #[tauri::command]

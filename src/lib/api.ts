@@ -16,6 +16,7 @@ import type {
   SearchPage,
   SearchQuery,
   Settings,
+  UpdateCheck,
   Wallpaper,
 } from "./types";
 
@@ -51,6 +52,7 @@ export const api = {
   getAutoRotation: () => invoke<AutoRotationState>("get_auto_rotation"),
   setAutoRotation: (config: AutoRotationConfig) =>
     invoke<AutoRotationState>("set_auto_rotation", { config }),
+  checkForUpdate: () => invoke<UpdateCheck>("check_for_update"),
 };
 
 export const events = {

@@ -7,10 +7,11 @@
   import ConfirmDialog from "./lib/components/shared/ConfirmDialog.svelte";
   import DropOverlay from "./lib/components/shared/DropOverlay.svelte";
   import PreviewPopup from "./lib/components/shared/PreviewPopup.svelte";
+  import UpdatePopup from "./lib/components/shared/UpdatePopup.svelte";
   import brandLogo from "../assets/logo-options/logo-1-minimal.svg?raw";
 
   onMount(() => {
-    void store.init();
+    void store.init().then(() => store.checkForUpdateOnStartup());
   });
 </script>
 
@@ -34,6 +35,7 @@
 <ConfirmDialog />
 <DropOverlay />
 <PreviewPopup />
+<UpdatePopup />
 
 <style>
   .splash {

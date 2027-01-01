@@ -9,6 +9,7 @@ import type {
   RemoteWallpaper,
   SearchPage,
   Settings,
+  UpdateCheck,
   Wallpaper,
 } from "./types";
 
@@ -1215,5 +1216,117 @@ describe("all-sources search", () => {
     expect(store.discover.results).toEqual([]);
     expect(store.discover.error).toBeNull();
     expect(store.discover.loading).toBe(false);
+  });
+});
+
+describe("checkForUpdate", () => {
+  const update: UpdateCheck = {
+    currentVersion: "0.1.0",
+    latestVersion: "0.5.0",
+    available: true,
+    url: "https://github.com/hitman207/Rust-Live-Wallpaper-Studio/releases/tag/v0.5.0",
+    publishedAt: "2027-01-05T12:00:00Z",
+    notes: "Release notes",
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    store.updateCheck = null;
+    store.updateCheckBusy = false;
+    store.updateCheckError = null;
+  });
+
+  it("stores the result and clears error and busy on success", async () => {
+    const check = vi.spyOn(api, "checkForUpdate").mockResolvedValue(update);
+    store.updateCheckError = "old error";
+
+    const pending = store.checkForUpdate();
+    expect(store.updateCheckBusy).toBe(true);
+    expect(store.updateCheckError).toBeNull();
+    await pending;
+
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(store.updateCheck).toEqual(update);
+    expect(store.updateCheckError).toBeNull();
+    expect(store.updateCheckBusy).toBe(false);
+  });
+
+  it("records the error and clears updateCheck and busy on rejection", async () => {
+    vi.spyOn(api, "checkForUpdate").mockRejectedValue(new Error("network down"));
+    store.updateCheck = update;
+
+    await store.checkForUpdate();
+
+    expect(store.updateCheck).toBeNull();
+    expect(store.updateCheckError).toContain("network down");
+    expect(store.updateCheckBusy).toBe(false);
+  });
+
+  it("ignores a second call while a check is already running", async () => {
+    let resolveCheck!: (value: UpdateCheck) => void;
+    const check = vi.spyOn(api, "checkForUpdate").mockReturnValue(
+      new Promise<UpdateCheck>((resolve) => {
+        resolveCheck = resolve;
+      }),
+    );
+
+    const first = store.checkForUpdate();
+    await store.checkForUpdate();
+    expect(check).toHaveBeenCalledTimes(1);
+
+    resolveCheck(update);
+    await first;
+    expect(store.updateCheck).toEqual(update);
+    expect(store.updateCheckBusy).toBe(false);
+  });
+});
+
+describe("startup update prompt", () => {
+  const update: UpdateCheck = {
+    currentVersion: "0.1.0",
+    latestVersion: "0.5.0",
+    available: true,
+    url: "https://github.com/hitman207/Rust-Live-Wallpaper-Studio/releases/tag/v0.5.0",
+    publishedAt: "2027-01-05T12:00:00Z",
+    notes: "Release notes",
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    store.updateCheck = null;
+    store.updateCheckBusy = false;
+    store.updateCheckError = null;
+    store.updatePrompt = null;
+  });
+
+  it("shows the prompt and stores the result when an update is available", async () => {
+    vi.spyOn(api, "checkForUpdate").mockResolvedValue(update);
+    await store.checkForUpdateOnStartup();
+    expect(store.updateCheck).toEqual(update);
+    expect(store.updatePrompt).toEqual(update);
+    expect(store.updateCheckBusy).toBe(false);
+  });
+
+  it("does not prompt when already up to date", async () => {
+    vi.spyOn(api, "checkForUpdate").mockResolvedValue({ ...update, available: false });
+    await store.checkForUpdateOnStartup();
+    expect(store.updateCheck?.available).toBe(false);
+    expect(store.updatePrompt).toBeNull();
+  });
+
+  it("stays silent when the startup check fails", async () => {
+    const toastsBefore = store.toasts.length;
+    vi.spyOn(api, "checkForUpdate").mockRejectedValue("offline");
+    await store.checkForUpdateOnStartup();
+    expect(store.updatePrompt).toBeNull();
+    expect(store.updateCheckError).toBeNull();
+    expect(store.toasts.length).toBe(toastsBefore);
+    expect(store.updateCheckBusy).toBe(false);
+  });
+
+  it("dismisses the prompt", async () => {
+    store.updatePrompt = update;
+    store.dismissUpdatePrompt();
+    expect(store.updatePrompt).toBeNull();
   });
 });

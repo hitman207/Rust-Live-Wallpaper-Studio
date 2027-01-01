@@ -40,6 +40,12 @@ A Windows desktop wallpaper app built with **Rust**, **Tauri 2**, and **Svelte 5
 - Interval presets: every **hour**, **6 hours**, **12 hours**, **day**, **3 days**, or **week**, with a live countdown to the next change and the time of the last change.
 - Rotation runs in the background (including while the app is hidden to the tray) and its schedule persists across restarts.
 
+### Updates
+- **Check for updates** button in **Settings → About** compares the running version with the latest GitHub release and reports whether you're up to date or a newer version is available.
+- Opens the GitHub release page in your browser to download the installer manually — no automatic download or install.
+- On launch, the app checks quietly in the background and shows a small update notice when a newer release is available; failed startup checks stay silent.
+- Installers are unsigned, so Windows SmartScreen may warn on first download.
+
 ### Rotation & tray
 - Cycle through wallpapers with **Next**, **Previous**, and **Restore original wallpaper** from the tray or status bar.
 - Right-click tray menu: **Open Wallpaper Studio**, wallpaper controls (**Next**, **Previous**, **Restore original**), live controls (**Pause/Resume**, **Stop**), and **Quit Wallpaper Studio**.

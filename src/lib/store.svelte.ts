@@ -24,6 +24,7 @@ import type {
   Settings,
   SortOrder,
   Toast,
+  UpdateCheck,
   Wallpaper,
 } from "./types";
 
@@ -119,6 +120,10 @@ class AppStore {
   providers = $state<ProviderInfo[]>([]);
   credentialStatus = $state<Record<string, boolean>>({ ...credentialStatusDefaults() });
   credentialStatusError = $state<string | null>(null);
+  updateCheck = $state<UpdateCheck | null>(null);
+  updateCheckBusy = $state(false);
+  updateCheckError = $state<string | null>(null);
+  updatePrompt = $state<UpdateCheck | null>(null);
   initialized = $state(false);
   discoverToken = 0;
   settingsRequest = 0;
@@ -343,6 +348,39 @@ class AppStore {
     } catch (error) {
       this.credentialStatusError = String(error);
     }
+  }
+
+  async checkForUpdate() {
+    if (this.updateCheckBusy) return;
+    this.updateCheckBusy = true;
+    this.updateCheckError = null;
+    this.updateCheck = null;
+    try {
+      this.updateCheck = await api.checkForUpdate();
+    } catch (error) {
+      this.updateCheckError = String(error);
+    } finally {
+      this.updateCheckBusy = false;
+    }
+  }
+
+  async checkForUpdateOnStartup() {
+    if (this.updateCheckBusy) return;
+    this.updateCheckBusy = true;
+    this.updateCheckError = null;
+    try {
+      const result = await api.checkForUpdate();
+      this.updateCheck = result;
+      if (result.available) this.updatePrompt = result;
+    } catch {
+      // Startup checks stay quiet; Settings has the manual check with errors.
+    } finally {
+      this.updateCheckBusy = false;
+    }
+  }
+
+  dismissUpdatePrompt() {
+    this.updatePrompt = null;
   }
 
   async saveCredentials(provider: string, identifier: string, secret: string) {
