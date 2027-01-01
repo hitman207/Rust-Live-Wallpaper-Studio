@@ -251,6 +251,33 @@ pub struct Settings {
     pub launch_on_startup: bool,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoRotationSource {
+    Favorites,
+    Selected,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoRotationConfig {
+    pub enabled: bool,
+    pub interval_hours: u32,
+    pub source: AutoRotationSource,
+    pub selected_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoRotationState {
+    pub enabled: bool,
+    pub interval_hours: u32,
+    pub source: AutoRotationSource,
+    pub selected_ids: Vec<String>,
+    pub next_change_at: Option<i64>,
+    pub last_changed_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveStatus {
@@ -298,6 +325,25 @@ impl Default for Settings {
             accent: None,
             layout: Layout::Moodboard,
             launch_on_startup: false,
+        }
+    }
+}
+
+impl Default for AutoRotationSource {
+    fn default() -> Self {
+        AutoRotationSource::Favorites
+    }
+}
+
+impl Default for AutoRotationState {
+    fn default() -> Self {
+        AutoRotationState {
+            enabled: false,
+            interval_hours: 24,
+            source: AutoRotationSource::Favorites,
+            selected_ids: Vec::new(),
+            next_change_at: None,
+            last_changed_at: None,
         }
     }
 }

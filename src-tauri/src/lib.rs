@@ -1,3 +1,4 @@
+pub mod auto_rotation;
 pub mod autostart;
 pub mod commands;
 pub mod credentials;
@@ -21,12 +22,12 @@ pub mod wallpaper_history;
 
 use crate::commands::{
     apply_next_wallpaper, apply_previous_wallpaper, apply_revert_wallpaper,
-    clear_provider_credentials, download_remote, get_app_info, get_credential_status,
-    get_desktop_state, get_library_counts, get_providers, get_settings, import_files, list_library,
-    next_wallpaper, open_external, open_library_folder, pause_live, pick_import_files,
-    previous_wallpaper, remove_wallpaper, reveal_wallpaper, revert_wallpaper, search_remote,
-    set_favorite, set_live_wallpaper, set_provider_credentials, set_static_wallpaper, stop_live,
-    update_settings,
+    clear_provider_credentials, download_remote, get_app_info, get_auto_rotation,
+    get_credential_status, get_desktop_state, get_library_counts, get_providers, get_settings,
+    import_files, list_library, next_wallpaper, open_external, open_library_folder, pause_live,
+    pick_import_files, previous_wallpaper, remove_wallpaper, reveal_wallpaper, revert_wallpaper,
+    search_remote, set_auto_rotation, set_favorite, set_live_wallpaper, set_provider_credentials,
+    set_static_wallpaper, stop_live, update_settings,
 };
 use crate::db::Db;
 use crate::desktop_monitor::{LiveOps, WallpaperSource};
@@ -179,6 +180,19 @@ pub fn run() {
             );
 
             app.manage(state);
+            let rotation_handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("auto-rotation".into())
+                .spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    if let Some(state) = rotation_handle.try_state::<AppState>() {
+                        auto_rotation::tick(
+                            &rotation_handle,
+                            state.inner(),
+                            auto_rotation::now_ms(),
+                        );
+                    }
+                })?;
             if !launched_from_startup {
                 let _ = tray::show_main_window(app.handle(), "main");
             }
@@ -208,6 +222,8 @@ pub fn run() {
             pause_live,
             stop_live,
             get_desktop_state,
+            get_auto_rotation,
+            set_auto_rotation,
             next_wallpaper,
             previous_wallpaper,
             revert_wallpaper

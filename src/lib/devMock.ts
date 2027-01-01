@@ -1,8 +1,9 @@
 // Dev-only in-browser Tauri IPC mock so `npm run dev` is usable outside the
 // desktop shell for UI testing. Never loaded inside Tauri or production builds.
 
+import { DEFAULT_AUTO_ROTATION } from "./autoRotation";
 import { isAccent, isAppearance, isLayout } from "./themes";
-import type { Accent, Appearance, Layout } from "./types";
+import type { Accent, Appearance, AutoRotationConfig, AutoRotationState, Layout } from "./types";
 
 type MockCredential = { identifier: string; secret: string };
 type MockSettings = {
@@ -61,6 +62,10 @@ let library: Record<string, unknown>[] = seedLibrary();
 let desktop: { mode: "none" | "static"; staticWallpaperId: string | null } = {
   mode: "none",
   staticWallpaperId: null,
+};
+let autoRotation: AutoRotationState = {
+  ...DEFAULT_AUTO_ROTATION,
+  selectedIds: [...DEFAULT_AUTO_ROTATION.selectedIds],
 };
 
 function loadSettings(): MockSettings {
@@ -361,6 +366,40 @@ async function invoke(cmd: string, args: Record<string, unknown> = {}): Promise<
       return { ...desktop, live: idleLive() };
     case "get_desktop_state":
       return { ...desktop, live: idleLive() };
+    case "get_auto_rotation":
+      return { ...autoRotation, selectedIds: [...autoRotation.selectedIds] };
+    case "set_auto_rotation": {
+      const config = args.config as AutoRotationConfig;
+      if (![1, 6, 12, 24, 72, 168].includes(config.intervalHours)) {
+        throw "Unsupported interval";
+      }
+      const selectedIds = Array.from(new Set(config.selectedIds ?? []));
+      let nextChangeAt: number | null = null;
+      if (config.enabled) {
+        const pool = library.filter(
+          (item) =>
+            item.kind === "image" &&
+            (config.source === "favorites"
+              ? item.favorite === true
+              : selectedIds.includes(String(item.id))),
+        );
+        if (pool.length === 0) {
+          throw config.source === "favorites"
+            ? "Star at least one static wallpaper to rotate from favorites."
+            : "Select at least one static wallpaper to rotate.";
+        }
+        nextChangeAt = Date.now() + config.intervalHours * 3_600_000;
+      }
+      autoRotation = {
+        enabled: config.enabled,
+        intervalHours: config.intervalHours,
+        source: config.source,
+        selectedIds,
+        nextChangeAt,
+        lastChangedAt: autoRotation.lastChangedAt,
+      };
+      return { ...autoRotation, selectedIds: [...autoRotation.selectedIds] };
+    }
     case "set_live_wallpaper":
       return { phase: "playing", wallpaperId: String(args.id ?? ""), title: "Live wallpaper", message: null };
     case "pause_live":

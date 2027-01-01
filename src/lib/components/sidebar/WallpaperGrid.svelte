@@ -5,6 +5,7 @@
   import { filterItems } from "../../library";
   import { isNsfwProviderId, originLabel, providerLabel } from "../../providers";
   import { previewPaths } from "../../preview";
+  import AutoRotationPanel from "../shared/AutoRotationPanel.svelte";
   import Thumb from "../shared/Thumb.svelte";
   import Badge from "../shared/Badge.svelte";
   import SearchFilters from "../shared/SearchFilters.svelte";
@@ -316,6 +317,10 @@
       </div>
     {/if}
 
+    {#if view === "library"}
+      <div class="auto-rotation-wrap"><AutoRotationPanel /></div>
+    {/if}
+
     {#if view === "library" && store.visibleItems.length === 0}
       <div class="empty">
         <h2>Your library is empty</h2>
@@ -383,6 +388,10 @@
     gap: 4px;
     padding: 12px 20px 0;
     flex-wrap: wrap;
+  }
+
+  .auto-rotation-wrap {
+    padding: 12px 20px 0;
   }
 
   .tab {

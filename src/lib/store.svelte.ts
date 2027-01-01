@@ -1,4 +1,5 @@
 import { api, events, remoteKey } from "./api";
+import { DEFAULT_AUTO_ROTATION } from "./autoRotation";
 import { credentialStatusDefaults, credentialStatusMap } from "./credentials";
 import { countsOf } from "./library";
 import { moodQuery, type Mood } from "./mood";
@@ -7,6 +8,8 @@ import { isAccent, isAppearance, isLayout, themeFor } from "./themes";
 import type {
   AppInfo,
   AspectFilter,
+  AutoRotationConfig,
+  AutoRotationState,
   ConfirmState,
   DesktopState,
   DownloadEvent,
@@ -87,6 +90,7 @@ class AppStore {
     staticWallpaperId: null,
     live: idleLive(),
   });
+  autoRotation = $state<AutoRotationState>({ ...DEFAULT_AUTO_ROTATION });
   libraryFilter = $state<LibraryFilter>("all");
   librarySearch = $state("");
   selectedId = $state<string | null>(null);
@@ -258,6 +262,9 @@ class AppStore {
       this.desktop = state;
     });
     await events.onSettingsChanged((settings) => this.applySettingsLocal(settings));
+    await events.onAutoRotationChanged((state) => {
+      this.autoRotation = state;
+    });
 
     try {
       this.applySettingsLocal(await api.getSettings());
@@ -267,6 +274,7 @@ class AppStore {
       this.enforceVisibilityGate();
       await this.refreshLibrary();
       await this.refreshDesktop();
+      this.autoRotation = await api.getAutoRotation();
       await this.initDiscover();
     } catch (error) {
       this.toast(String(error), "error");
@@ -285,6 +293,28 @@ class AppStore {
   async refreshDesktop() {
     try {
       this.desktop = await api.getDesktopState();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async refreshAutoRotation() {
+    try {
+      this.autoRotation = await api.getAutoRotation();
+    } catch (error) {
+      this.toast(String(error), "error");
+    }
+  }
+
+  async updateAutoRotation(patch: Partial<AutoRotationConfig>) {
+    const config: AutoRotationConfig = {
+      enabled: patch.enabled ?? this.autoRotation.enabled,
+      intervalHours: patch.intervalHours ?? this.autoRotation.intervalHours,
+      source: patch.source ?? this.autoRotation.source,
+      selectedIds: patch.selectedIds ?? this.autoRotation.selectedIds,
+    };
+    try {
+      this.autoRotation = await api.setAutoRotation(config);
     } catch (error) {
       this.toast(String(error), "error");
     }

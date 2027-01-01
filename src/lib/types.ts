@@ -161,6 +161,22 @@ export interface DesktopState {
   live: LiveStatus;
 }
 
+export type AutoRotationSource = "favorites" | "selected";
+
+export interface AutoRotationState {
+  enabled: boolean;
+  intervalHours: number;
+  source: AutoRotationSource;
+  selectedIds: string[];
+  nextChangeAt: number | null;
+  lastChangedAt: number | null;
+}
+
+export type AutoRotationConfig = Pick<
+  AutoRotationState,
+  "enabled" | "intervalHours" | "source" | "selectedIds"
+>;
+
 export interface AppInfo {
   version: string;
   libraryRoot: string;

@@ -2,6 +2,8 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  AutoRotationConfig,
+  AutoRotationState,
   CredentialStatus,
   DesktopState,
   DownloadEvent,
@@ -46,6 +48,9 @@ export const api = {
     invoke<void>("set_provider_credentials", { provider, identifier, secret }),
   clearProviderCredentials: (provider: string) =>
     invoke<void>("clear_provider_credentials", { provider }),
+  getAutoRotation: () => invoke<AutoRotationState>("get_auto_rotation"),
+  setAutoRotation: (config: AutoRotationConfig) =>
+    invoke<AutoRotationState>("set_auto_rotation", { config }),
 };
 
 export const events = {
@@ -59,6 +64,8 @@ export const events = {
     listen<DesktopState>("desktop-changed", (e) => handler(e.payload)),
   onSettingsChanged: (handler: (event: Settings) => void): Promise<UnlistenFn> =>
     listen<Settings>("settings-changed", (e) => handler(e.payload)),
+  onAutoRotationChanged: (handler: (state: AutoRotationState) => void): Promise<UnlistenFn> =>
+    listen<AutoRotationState>("auto-rotation-changed", (e) => handler(e.payload)),
 };
 
 export const fileUrl = (path: string): string => convertFileSrc(path);

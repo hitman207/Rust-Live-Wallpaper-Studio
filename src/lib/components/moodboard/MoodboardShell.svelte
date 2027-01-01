@@ -9,6 +9,7 @@
   } from "../../providers";
   import { store } from "../../store.svelte";
   import type { LibraryFilter } from "../../types";
+  import AutoRotationPanel from "../shared/AutoRotationPanel.svelte";
   import Inspector from "../shared/Inspector.svelte";
   import SearchFilters from "../shared/SearchFilters.svelte";
   import SettingsView from "../shared/SettingsView.svelte";
@@ -232,6 +233,10 @@
             placeholder="Filter by title…"
           />
         </div>
+      {/if}
+
+      {#if view === "library"}
+        <AutoRotationPanel />
       {/if}
 
       {#if libraryList.length === 0}

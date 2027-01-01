@@ -2,8 +2,9 @@
 
 use crate::desktop_monitor::{DesktopSnapshot, LiveOps, WallpaperSource};
 use crate::models::{
-    AppInfo, DesktopMode, DesktopState, LibraryFilter, LiveStatus, Origin, ProviderInfo,
-    RemoteWallpaper, SearchQuery, Settings, Wallpaper, WallpaperKind,
+    AppInfo, AutoRotationConfig, AutoRotationState, DesktopMode, DesktopState, LibraryFilter,
+    LiveStatus, Origin, ProviderInfo, RemoteWallpaper, SearchQuery, Settings, Wallpaper,
+    WallpaperKind,
 };
 use crate::static_wallpaper;
 use crate::state::AppState;
@@ -21,7 +22,7 @@ const CREDENTIALS_REQUIRED_MESSAGE: &str =
 
 /// NSFW-origin wallpapers follow the live 18+ setting everywhere, not just in
 /// provider search and download.
-fn origin_is_nsfw(origin: Origin) -> bool {
+pub(crate) fn origin_is_nsfw(origin: Origin) -> bool {
     matches!(
         origin,
         Origin::Danbooru | Origin::E621 | Origin::Yandere | Origin::Gelbooru | Origin::Rule34
@@ -330,7 +331,7 @@ pub fn apply_static(state: &AppState, id: &str) -> Result<DesktopState, String> 
 
 /// Pick the id after `current` in `ids`, wrapping around. Unknown or missing
 /// `current` starts at the first id.
-fn next_id(ids: &[String], current: Option<&str>) -> Option<String> {
+pub(crate) fn next_id(ids: &[String], current: Option<&str>) -> Option<String> {
     if ids.is_empty() {
         return None;
     }
@@ -498,6 +499,31 @@ pub fn stop_live(
 #[tauri::command]
 pub fn get_desktop_state(state: State<'_, AppState>) -> Result<DesktopState, String> {
     Ok(desktop_state(&state))
+}
+
+#[tauri::command]
+pub fn get_auto_rotation(state: State<'_, AppState>) -> Result<AutoRotationState, String> {
+    Ok(crate::auto_rotation::load(&state.db))
+}
+
+#[tauri::command]
+pub fn set_auto_rotation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: AutoRotationConfig,
+) -> Result<AutoRotationState, String> {
+    let nsfw_enabled = state.settings.lock().unwrap().nsfw_enabled;
+    let items = state.db.list(LibraryFilter::All, None);
+    let result = crate::auto_rotation::configure(
+        &state.db,
+        &config,
+        &items,
+        nsfw_enabled,
+        crate::auto_rotation::now_ms(),
+    )?;
+    app.emit("auto-rotation-changed", &result)
+        .map_err(|e| format!("could not notify auto rotation change: {e}"))?;
+    Ok(result)
 }
 
 /// Adapters used by the desktop monitor thread without holding a DB lock.
